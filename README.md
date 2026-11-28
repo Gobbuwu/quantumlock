@@ -202,7 +202,8 @@ For another team, add its account id after a space (not a comma):
 
 The key (`ql_test_...`) is printed once and only its hash is stored, so copy it somewhere safe and never commit it.
 In Swagger UI click **Authorize** and paste it. With a key you can also create more keys (`POST /api/v1/api-keys`),
-list them (`GET /api/v1/api-keys`) and revoke one (`DELETE /api/v1/api-keys/{apiKeyId}`).
+list them (`GET /api/v1/api-keys`) and revoke one (`DELETE /api/v1/api-keys/{apiKeyId}`). A team can have at most
+10 keys that are not revoked (`API_KEYS_MAX_ACTIVE`); revoke one to make room for another.
 
 ### Endpoints
 
@@ -251,7 +252,10 @@ list them (`GET /api/v1/api-keys`) and revoke one (`DELETE /api/v1/api-keys/{api
   Optional filters: `keyPairId`, `action` and `status` (`success` or `failure`). `limit` is 1 to 100 (default 50).
   When there are older rows the answer has a `nextBefore` value: pass it as `before` to get the next page. The log
   holds no messages, secrets or key material, and it can only be read, never changed through the API.
-- `POST /api/v1/api-keys`, `GET /api/v1/api-keys` and `DELETE /api/v1/api-keys/{apiKeyId}`
+- `POST /api/v1/api-keys`, `GET /api/v1/api-keys` and `DELETE /api/v1/api-keys/{apiKeyId}` create, list and
+  revoke your team's API keys. Creating a key answers 409 `{"error": "api_key_limit_reached"}` once the team has `API_KEYS_MAX_ACTIVE` keys
+  that are not revoked (default 10). The `issue-api-key` command skips this cap, because it is the way back in
+  when every key is lost, and says so when the team is over it.
 
 </details>
 
@@ -274,6 +278,7 @@ Set any of them in `backend/.env` (or as an environment variable) and restart th
 | `ROTATION_MAX_GRACE_DAYS` | `90` | The most a caller may ask for (0 to 3650) |
 | `RATE_LIMIT_PER_MINUTE` | `120` | Requests one API key may make in a minute (1 to 1000000) |
 | `RATE_LIMIT_FAILED_CHECKS_PER_MINUTE` | `20` | Failed API-key checks one client address may cause in a minute (1 to 1000000) |
+| `API_KEYS_MAX_ACTIVE` | `10` | API keys a team may have that are not revoked (1 to 1000); creating one more gets 409 |
 | `SERVER_ADDRESS` | `127.0.0.1` | Leave alone unless you know why you are changing it (see [SECURITY.md](SECURITY.md)) |
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1` | Leave alone unless you know why you are changing it (see [SECURITY.md](SECURITY.md)) |
 

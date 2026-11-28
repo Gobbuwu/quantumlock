@@ -20,6 +20,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -46,6 +47,9 @@ class ApiKeyAuthTest {
 
     @Autowired
     private ApiKeyRepository apiKeyRows;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @Test
     void everyProtectedEndpointRefusesARequestWithoutKey() throws Exception {
@@ -168,7 +172,11 @@ class ApiKeyAuthTest {
 
     @Test
     void createdKeyIsShownOnceAndWorks() throws Exception {
-        String key = apiKeys.issue(DEMO_ACCOUNT, "test").key();
+        // A team of its own, so the keys other tests issue for the demo team never reach the cap (KAN-46).
+        UUID team = UUID.randomUUID();
+        jdbc.update("INSERT INTO accounts (account_id, team_name, contact_email) VALUES (?, ?, ?)",
+                team, "Key Test Team", "key-test@example.com");
+        String key = apiKeys.issue(team, "test").key();
 
         String body = mockMvc.perform(post("/api/v1/api-keys").header(ApiKeys.HEADER, key))
                 .andExpect(status().isCreated())

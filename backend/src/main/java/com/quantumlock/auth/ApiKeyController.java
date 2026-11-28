@@ -31,9 +31,11 @@ public class ApiKeyController {
     }
 
     @PostMapping
-    @Operation(summary = "Create another API key for your team. The key is shown once, in this answer only.")
+    @Operation(summary = "Create another API key for your team. The key is shown once, in this answer only. "
+            + "A team can have at most API_KEYS_MAX_ACTIVE keys that are not revoked (default 10); over that the "
+            + "answer is 409 api_key_limit_reached.")
     public ResponseEntity<NewApiKeyResponse> create() {
-        IssuedApiKey issued = apiKeys.issue(currentAccount.accountId(), "test");
+        IssuedApiKey issued = apiKeys.issueWithinLimit(currentAccount.accountId(), "test");
         return ResponseEntity.status(HttpStatus.CREATED).body(NewApiKeyResponse.from(issued));
     }
 
