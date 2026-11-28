@@ -161,6 +161,15 @@ describe('key actions and the audit log (KAN-33)', () => {
     expect(call(fetchImpl, 5)).toEqual({ url: `/api/v1/keys/${ID}/revoke`, method: 'POST', body: undefined })
   })
 
+  it('reads the rotation settings and rotates without a grace period when none is given (KAN-49)', async () => {
+    const fetchImpl = respondEach(200, { defaultGracePeriodDays: 3, maxGracePeriodDays: 30 })
+    const api = createApi(fetchImpl)
+    expect(await api.rotationSettings()).toEqual({ defaultGracePeriodDays: 3, maxGracePeriodDays: 30 })
+    await api.rotateKey(ID, undefined)
+    expect(call(fetchImpl, 0)).toEqual({ url: '/api/v1/rotation-settings', method: 'GET', body: undefined })
+    expect(call(fetchImpl, 1)).toEqual({ url: `/api/v1/keys/${ID}/rotate`, method: 'POST', body: {} })
+  })
+
   it('escapes a key pair id so it can never change the path', async () => {
     const fetchImpl = respond(200, {})
     await createApi(fetchImpl).revokeKey('../api-keys?x=1')

@@ -205,17 +205,31 @@ public final class QuantumLockClient implements AutoCloseable {
     }
 
     /**
-     * Replaces an active key pair with a new one of the same algorithm, using the API's default grace period
-     * (7 days unless the server is set up otherwise). Returns the new key pair.
+     * The server's grace period settings: the default that {@link #rotate(UUID)} gets and the most that
+     * {@link #rotate(UUID, Integer)} accepts (KAN-49).
+     */
+    public RotationSettings rotationSettings() {
+        JsonNode body = call("GET", "/api/v1/rotation-settings", null, 200);
+        int defaultDays = wholeNumber(body, "defaultGracePeriodDays");
+        int maxDays = wholeNumber(body, "maxGracePeriodDays");
+        if (maxDays > RotationSettings.LARGEST_MAX_DAYS || defaultDays > maxDays) {
+            throw new QuantumLockResponseException("response grace period settings do not fit together");
+        }
+        return new RotationSettings(defaultDays, maxDays);
+    }
+
+    /**
+     * Replaces an active key pair with a new one of the same algorithm, using the server's default grace period
+     * (see {@link #rotationSettings()}). Returns the new key pair.
      */
     public KeyPairInfo rotate(UUID keyPairId) {
         return rotate(keyPairId, null);
     }
 
     /**
-     * Replaces an active key pair with a new one of the same algorithm. For {@code gracePeriodDays} (0 to 90
-     * unless the server is set up otherwise) the old one can still decapsulate and verify, so data made for it
-     * before can still be read. Returns the new key pair.
+     * Replaces an active key pair with a new one of the same algorithm. For {@code gracePeriodDays} (0 to the
+     * server's maximum, see {@link #rotationSettings()}) the old one can still decapsulate and verify, so data made
+     * for it before can still be read. Returns the new key pair.
      */
     public KeyPairInfo rotate(UUID keyPairId, Integer gracePeriodDays) {
         Objects.requireNonNull(keyPairId, "keyPairId");
@@ -472,6 +486,14 @@ public final class QuantumLockClient implements AutoCloseable {
     }
 
     /** True when the field is missing or null, which an older server or an active key pair gives. */
+    private static int wholeNumber(JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        if (value == null || !value.isInt() || value.intValue() < 0) {
+            throw new QuantumLockResponseException("response field " + field + " is not a whole number of days");
+        }
+        return value.intValue();
+    }
+
     private static boolean optional(JsonNode node, String field) {
         JsonNode value = node.get(field);
         return value == null || value.isNull();

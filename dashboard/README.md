@@ -38,8 +38,9 @@ Two views, switched in the top bar (the address shows which: `#keys` or `#audit`
     ciphertext gives an unrelated secret, not an error (FIPS 203). The secret stays hidden until **Show secret**.
   - **Sign** and **Verify** (ML-DSA-65): the message and the optional context are typed as text and sent as UTF-8.
     The signature comes back as Base64 with a copy button; Verify says "Valid" or "Not valid".
-  - **Rotate**: a new key pair of the same algorithm, with a grace period of 0 to 90 days (default 7) during which
-    the old one can still verify or decapsulate.
+  - **Rotate**: a new key pair of the same algorithm, with a grace period during which the old one can still verify
+    or decapsulate. The form shows the server's own default and maximum (`GET /api/v1/rotation-settings`, set with
+    `ROTATION_GRACE_DAYS` and `ROTATION_MAX_GRACE_DAYS`); an empty field uses the server's default.
   - **Revoke**: asks once more ("Revoke for good"), since it cannot be undone.
   - **View audit log** opens the audit log for that key pair only.
 
@@ -54,7 +55,7 @@ Two views, switched in the top bar (the address shows which: `#keys` or `#audit`
 ## Test and build
 
 ```bash
-npm test          # Vitest, 135 tests: the API client, the key list and its pages, the key actions, the key exchange, the audit log and its CSV export
+npm test          # Vitest, 142 tests: the API client, the key list and its pages, the key actions, the key exchange, the audit log and its CSV export
 npm run build     # production files in dist/
 npm run preview   # serves dist/ on http://127.0.0.1:4173 with the content security policy
 ```

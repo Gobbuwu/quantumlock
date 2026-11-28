@@ -169,8 +169,9 @@ describe('rotate and revoke', () => {
     await user.click(within(actions).getByRole('button', { name: 'Rotate' }))
     const form = screen.getByRole('form', { name: 'Rotate this key pair' })
     const days = within(form).getByLabelText('Grace period in days')
-    expect(days).toHaveValue('7')
-    await user.clear(days)
+    expect(days).toHaveValue('')
+    // The mock server's settings, read from the API: nothing about them is built into the page.
+    expect(await within(form).findByText(/0 to 90\. Leave it empty for this server's default of 7 days\./)).toBeInTheDocument()
     await user.type(days, '1')
     await user.click(within(form).getByRole('button', { name: 'Rotate key pair' }))
 
@@ -185,17 +186,95 @@ describe('rotate and revoke', () => {
     expect(screen.queryByRole('button', { name: 'Sign' })).not.toBeInTheDocument()
   })
 
-  it.each(['91', '-1', '2.5', 'seven', ''])('refuses a grace period of "%s" without calling the API', async (value) => {
+  it.each(['91', '-1', '2.5', 'seven', '1e2'])('refuses a grace period of "%s" without calling the API', async (value) => {
     const { api, user } = setup([KEM])
     const rotate = vi.spyOn(api, 'rotateKey')
     const actions = await openDetails(user, KEM.keyPairId)
     await user.click(within(actions).getByRole('button', { name: 'Rotate' }))
-    const days = screen.getByLabelText('Grace period in days')
-    await user.clear(days)
-    if (value) await user.type(days, value)
+    await screen.findByText(/0 to 90\./)
+    await user.type(screen.getByLabelText('Grace period in days'), value)
     await user.click(screen.getByRole('button', { name: 'Rotate key pair' }))
     expect(screen.getByRole('alert')).toHaveTextContent('from 0 to 90')
     expect(rotate).not.toHaveBeenCalled()
+  })
+
+  // KAN-49: the server's ROTATION_GRACE_DAYS and ROTATION_MAX_GRACE_DAYS, not numbers built into the page.
+  describe('the server decides the grace period', () => {
+    async function openRotate(api, user, id = DSA.keyPairId) {
+      const actions = await openDetails(user, id)
+      await user.click(within(actions).getByRole('button', { name: 'Rotate' }))
+      return screen.getByRole('form', { name: 'Rotate this key pair' })
+    }
+    const settings = (defaultGracePeriodDays, maxGracePeriodDays) => () =>
+      Promise.resolve({ defaultGracePeriodDays, maxGracePeriodDays })
+
+    it('an empty field sends no grace period, so the server default applies', async () => {
+      const { api, user } = setup([DSA])
+      const rotate = vi.spyOn(api, 'rotateKey')
+      const form = await openRotate(api, user)
+      await within(form).findByText(/default of 7 days/)
+      await user.click(within(form).getByRole('button', { name: 'Rotate key pair' }))
+      expect(rotate).toHaveBeenCalledWith(DSA.keyPairId, undefined)
+      const old = (await api.listKeys()).keyPairs.find((k) => k.keyPairId === DSA.keyPairId)
+      expect(Date.parse(old.gracePeriodEndsAt) - Date.parse(old.rotatedAt)).toBe(7 * 24 * 60 * 60 * 1000)
+    })
+
+    it('shows and checks other settings: default 3, most 30', async () => {
+      const { api, user } = setup([DSA])
+      api.rotationSettings = settings(3, 30)
+      const rotate = vi.spyOn(api, 'rotateKey').mockResolvedValue(undefined)
+      const form = await openRotate(api, user)
+      expect(await within(form).findByText(/0 to 30\. Leave it empty for this server's default of 3 days\./)).toBeInTheDocument()
+      const days = within(form).getByLabelText('Grace period in days')
+      await user.type(days, '31')
+      await user.click(within(form).getByRole('button', { name: 'Rotate key pair' }))
+      expect(within(form).getByRole('alert')).toHaveTextContent('from 0 to 30')
+      expect(rotate).not.toHaveBeenCalled()
+      await user.clear(days)
+      await user.type(days, '30')
+      await user.click(within(form).getByRole('button', { name: 'Rotate key pair' }))
+      expect(rotate).toHaveBeenCalledWith(DSA.keyPairId, 30)
+    })
+
+    it('a maximum above 99 days can be chosen', async () => {
+      const { api, user } = setup([DSA])
+      api.rotationSettings = settings(7, 365)
+      const rotate = vi.spyOn(api, 'rotateKey').mockResolvedValue(undefined)
+      const form = await openRotate(api, user)
+      await within(form).findByText(/0 to 365\./)
+      await user.type(within(form).getByLabelText('Grace period in days'), '365')
+      await user.click(within(form).getByRole('button', { name: 'Rotate key pair' }))
+      expect(rotate).toHaveBeenCalledWith(DSA.keyPairId, 365)
+    })
+
+    it.each([
+      ['an unreadable answer', () => Promise.resolve({ defaultGracePeriodDays: 91, maxGracePeriodDays: 90 })],
+      ['a failed request', () => Promise.reject(new ApiError(0, 'api_unreachable'))],
+    ])('after %s it names no numbers and leaves the check to the API', async (_name, answer) => {
+      const { api, user } = setup([DSA])
+      api.rotationSettings = vi.fn(answer)
+      const rotate = vi.spyOn(api, 'rotateKey')
+      const form = await openRotate(api, user)
+      await waitFor(() => expect(api.rotationSettings).toHaveBeenCalled())
+      expect(within(form).getByText(/Leave it empty for this server's default\. 0 ends/)).toBeInTheDocument()
+      await user.type(within(form).getByLabelText('Grace period in days'), '95')
+      await user.click(within(form).getByRole('button', { name: 'Rotate key pair' }))
+      expect(rotate).toHaveBeenCalledWith(DSA.keyPairId, 95)
+      expect(await within(form).findByRole('alert')).toBeInTheDocument() // the mock server allows at most 90
+    })
+
+    it('a rejected API key while reading the settings asks for a new key', async () => {
+      window.location.hash = ''
+      const api = createMockApi({ initialKeys: [DSA], delayMs: 0 })
+      api.rotationSettings = vi.fn().mockRejectedValue(new ApiError(401, 'unauthorized'))
+      const keyStore = { value: 'ql_test_x', get() { return this.value }, set(v) { this.value = v }, clear() { this.value = null } }
+      const user = userEvent.setup()
+      render(<App api={api} keyStore={keyStore} />)
+      const actions = await openDetails(user, DSA.keyPairId)
+      await user.click(within(actions).getByRole('button', { name: 'Rotate' }))
+      expect(await screen.findByRole('heading', { name: 'Enter your API key' })).toBeInTheDocument()
+      expect(keyStore.value).toBeNull()
+    })
   })
 
   it('revokes only after a second, explicit confirmation, and Cancel changes nothing', async () => {

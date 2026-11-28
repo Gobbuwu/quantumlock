@@ -66,6 +66,7 @@ try (QuantumLockClient quantumLock = QuantumLockClient.builder()
 | `sign(UUID, byte[] message)` and `sign(UUID, byte[] message, byte[] context)` | `POST /api/v1/keys/{id}/sign` | the 3309-byte ML-DSA-65 signature |
 | `verify(UUID, byte[] message, byte[] signature)` and `verify(..., byte[] context)` | `POST /api/v1/keys/{id}/verify` | `true` or `false` |
 | `rotate(UUID)` and `rotate(UUID, Integer gracePeriodDays)` | `POST /api/v1/keys/{id}/rotate` | the new `KeyPairInfo` |
+| `rotationSettings()` | `GET /api/v1/rotation-settings` | `RotationSettings`: the server's default and longest grace period in days |
 | `revoke(UUID)` | `POST /api/v1/keys/{id}/revoke` | the revoked `KeyPairInfo` |
 | `auditLog()` and `auditLog(AuditLogQuery)` | `GET /api/v1/audit-logs` | an `AuditLogPage` of `AuditLogEntry` rows, newest first |
 
@@ -168,13 +169,17 @@ cd sdk
 ./mvnw verify                                  # Windows: mvnw verify
 ```
 
-165 tests, no backend or database needed:
+187 tests, no backend or database needed:
 
 - `QuantumLockClientTest`: every call against a stand-in API on 127.0.0.1. What is sent (method, path, header,
   body), every error code and the wait after a 429, rotation and revocation answers, redirects not followed, wrong lengths, other ids, malformed or oversized bodies,
   timeouts, an API that is down, and no key or secret in any `toString`
 - `AuditLogClientTest`: the audit log query sent, the page read, bad query values refused before sending, and
   malformed pages, extra rows, rows that do not match the filters and a wrong cursor refused
+- `KeyPairPageClientTest`: the key pair list query sent, every page followed, and malformed pages or a wrong cursor
+  refused (KAN-45)
+- `RotationSettingsClientTest`: the grace period settings read, and answers that cannot be a server's settings
+  refused (KAN-49)
 - `ClientSettingsTest`: which URLs and keys are accepted, and that a refused value is never repeated
 - `SharedSecretTest`: copies, wiping, constant-time comparison
 - `QuantumLockAutoConfigurationTest`: the Spring setup, missing or wrong settings, your own client bean

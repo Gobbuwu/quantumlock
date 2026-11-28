@@ -82,6 +82,9 @@ JAR="$(ls "$ROOT"/backend/target/quantumlock-backend-*.jar | grep -v -- '-plain'
 # The backend reads these from the environment. It runs from $WORK, so a developer's backend/.env is not used.
 export DB_URL="jdbc:postgresql://${PGHOST:-localhost}:${PGPORT:-5432}/$DB_NAME"
 export DB_USERNAME="$APP_PGUSER" DB_PASSWORD MASTER_KEY PORT="$BACKEND_PORT"
+# Grace period settings that are not the defaults (7 and 90), so the browser test shows that the dashboard uses the
+# server's settings (KAN-49) instead of numbers of its own.
+export ROTATION_GRACE_DAYS=3 ROTATION_MAX_GRACE_DAYS=30
 
 log "Issue one API key"
 (cd "$WORK" && java -jar "$JAR" issue-api-key >"$WORK/issued.txt" 2>"$WORK/issue.err") || { cat "$WORK/issue.err" >&2; exit 1; }

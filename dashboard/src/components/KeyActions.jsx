@@ -1,13 +1,13 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { isBase64, utf8Length, utf8ToBase64 } from './encoding.js'
 import { formatDate, shortId } from './format.js'
 import { DecapsulateForm, EncapsulateForm } from './KeyExchangeForms.jsx'
 import {
   allowedActions,
-  DEFAULT_GRACE_DAYS,
+  LARGEST_MAX_GRACE_DAYS,
   MAX_CONTEXT_BYTES,
-  MAX_GRACE_DAYS,
   MAX_MESSAGE_BYTES,
+  readRotationSettings,
 } from './keyRules.js'
 import { useCall } from './useCall.js'
 
@@ -255,18 +255,42 @@ function VerifyForm({ api, keyPair, onUnauthorized }) {
   )
 }
 
+/**
+ * The grace period comes from the server's settings (KAN-49): the hint shows its default and maximum, and an empty
+ * field sends no gracePeriodDays, so the server's default applies even when the settings could not be read. The
+ * API still checks every value.
+ */
 function RotateForm({ api, keyPair, onChanged, onUnauthorized }) {
   const id = useId()
-  const [days, setDays] = useState(String(DEFAULT_GRACE_DAYS))
+  const [days, setDays] = useState('')
+  const [settings, setSettings] = useState(null)
   const { busy, error, setError, run } = useCall(onUnauthorized)
+  // Read once per opened form; the latest onUnauthorized is used without asking again on every render.
+  const signedOut = useRef(onUnauthorized)
+  signedOut.current = onUnauthorized
 
+  useEffect(() => {
+    let current = true
+    api.rotationSettings().then(
+      (body) => current && setSettings(readRotationSettings(body)),
+      (e) => {
+        if (current && e?.code === 'unauthorized') signedOut.current?.()
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [api])
+
+  const maxDays = settings?.maxDays ?? LARGEST_MAX_GRACE_DAYS
   async function submit(event) {
     event.preventDefault()
-    if (!/^\d{1,2}$/.test(days) || Number(days) > MAX_GRACE_DAYS) {
-      setError(`Enter a whole number of days from 0 to ${MAX_GRACE_DAYS}.`)
+    if (days !== '' && (!/^\d{1,4}$/.test(days) || Number(days) > maxDays)) {
+      setError(`Enter a whole number of days from 0 to ${maxDays}, or leave it empty for the server's default.`)
       return
     }
-    const replacement = await run(() => api.rotateKey(keyPair.keyPairId, Number(days)))
+    const gracePeriodDays = days === '' ? undefined : Number(days)
+    const replacement = await run(() => api.rotateKey(keyPair.keyPairId, gracePeriodDays))
     if (replacement) onChanged({ id: keyPair.keyPairId, replacement })
   }
 
@@ -289,7 +313,12 @@ function RotateForm({ api, keyPair, onChanged, onUnauthorized }) {
           onChange={(e) => setDays(e.target.value.trim())}
           autoComplete="off"
         />
-        <span id={`${id}-days-hint`} className="field-hint">0 to {MAX_GRACE_DAYS}. 0 ends this key pair&apos;s use at once.</span>
+        <span id={`${id}-days-hint`} className="field-hint">
+          {settings
+            ? `0 to ${settings.maxDays}. Leave it empty for this server's default of ${settings.defaultDays} ${settings.defaultDays === 1 ? 'day' : 'days'}.`
+            : "Leave it empty for this server's default."}{' '}
+          0 ends this key pair&apos;s use at once.
+        </span>
       </div>
       <button type="submit" className="button-primary" disabled={busy}>
         {busy ? 'Rotating…' : 'Rotate key pair'}

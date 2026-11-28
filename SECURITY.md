@@ -179,6 +179,9 @@ Done in KAN-30. Keep these true:
 - Generate the replacement key before taking the lock, so the lock is held for a few writes only. A replacement that
   loses the race is never saved.
 - Revocation cannot be undone, and revoked rows are kept: the audit log refers to them.
+- Done in KAN-49: clients read the grace period settings from `GET /api/v1/rotation-settings` (API key required,
+  same values for every team, no secret) and never build in 7 or 90. The dashboard sends no `gracePeriodDays` when
+  the field is empty, so the server's `ROTATION_GRACE_DAYS` applies. The server still checks every value.
 
 ### Audit log API (KAN-32)
 

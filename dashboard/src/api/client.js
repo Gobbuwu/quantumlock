@@ -65,6 +65,7 @@ export function createApi(fetchImpl = (...args) => fetch(...args), baseUrl = '/a
       return request(text ? `/keys?${text}` : '/keys')
     },
     getKey: (id) => request(key(id)),
+    rotationSettings: () => request('/rotation-settings'),
     generateKey: (algorithm) => request('/keys/generate', { method: 'POST', body: { algorithm } }),
     // ML-KEM-1024 key exchange. The ciphertext is Base64; the answers carry the shared secret, which the caller
     // must not store or log.
