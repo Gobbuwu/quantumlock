@@ -368,8 +368,9 @@ GitHub Actions runs it on Linux and macOS on every pull request that touches the
 2. **Dashboard in a real browser (Playwright):** refuses a wrong key, generates an ML-KEM-1024 and an ML-DSA-65
    key pair, sees both in the list and checks that the API key is kept only in memory unless "Remember" is ticked.
    It then generates a third ML-DSA-65 key pair, signs a message and verifies it (a changed message must be
-   refused), rotates it, revokes the old one and reads its audit log, all through the dashboard. With the ML-KEM-1024
-   key pair it encapsulates, decapsulates the same ciphertext (same secret) and a changed one (a different secret).
+   refused), rotates it, revokes the old one, reads its audit log and exports it as CSV, all through the
+   dashboard. With the ML-KEM-1024 key pair it encapsulates, decapsulates the same ciphertext (same secret) and a
+   changed one (a different secret).
 3. **Accessibility:** axe-core then checks every view for accessibility problems at desktop and phone width in both
    themes, and the keyboard test checks the skip link and the sideways-scrolling audit table. Any content security
    policy violation fails the test.

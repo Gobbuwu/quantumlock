@@ -1070,6 +1070,16 @@ table.keys {
 .audit .panel-head {
   align-items: center;
 }
+.panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.export-note {
+  margin: 0;
+  padding: 0 20px 14px;
+}
 .audit-filters {
   display: flex;
   flex-wrap: wrap;

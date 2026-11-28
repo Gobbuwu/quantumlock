@@ -246,6 +246,12 @@ Done in task 5.1. Keep these true when the SDK grows:
   state only, is hidden until Show is pressed, starts hidden again for every new result and has no copy button
   (a copied secret stays in the clipboard history). Answers of the wrong size are not shown. A changed ciphertext is
   shown as "not the same secret", never as an error, so the page adds nothing to FIPS 203 implicit rejection.
+- Done in KAN-47: the audit log CSV export is built in the browser from the audit log API, so it shows nothing the
+  API does not already show to that API key and adds no endpoint. Every field is checked against the one shape the
+  API gives it (a number, a UTC time, a fixed word or a key ID) before it goes into the file, and a row of any other
+  shape stops the export with nothing downloaded. So no cell can start a spreadsheet formula (CSV injection). Keep
+  that check if a column is added. One export reads at most 5,000 rows (50 requests), well under the rate limit.
+  The file holds key IDs and API key IDs, never key material or an API key.
 
 ## Reporting a problem
 
