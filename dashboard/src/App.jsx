@@ -33,7 +33,7 @@ function useView() {
 const TITLES = {
   keys: {
     title: 'Key pairs',
-    lede: 'Generate post-quantum key pairs for your team, sign and verify, rotate and revoke. Private keys stay encrypted on the server and are never shown here.',
+    lede: 'Generate post-quantum key pairs for your team, agree on shared secrets, sign and verify, rotate and revoke. Private keys stay encrypted on the server and are never shown here.',
   },
   audit: {
     title: 'Audit log',

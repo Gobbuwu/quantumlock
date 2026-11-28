@@ -4,6 +4,7 @@
  * Nothing here is real key material and no signature here means anything.
  */
 import { ApiError } from './client.js'
+import { base64ByteLength } from '../components/encoding.js'
 import { allowedActions } from '../components/keyRules.js'
 
 const DELAY_MS = 300
@@ -57,14 +58,18 @@ export function createMockApi({ initialKeys, delayMs = DELAY_MS, now = () => Dat
     record('generate', true, key.keyPairId, key.createdAt)
   })
 
+  // Ciphertext -> shared secret per key pair, so decapsulating gives back what encapsulating made. Any other
+  // well-formed ciphertext gets a different but stable secret, like FIPS 203 implicit rejection.
+  const secrets = new Map()
+
   /** The key pair, if the action is allowed on it; otherwise the API's error, audited like the API does. */
-  function usable(id, action, needsSigning = false) {
+  function usable(id, action, needsAlgorithm = null) {
     const key = keys.find((k) => k.keyPairId === id)
     if (!key) {
       record(action, false, null)
       throw new ApiError(404, 'key_not_found')
     }
-    if (needsSigning && key.algorithm !== 'ML-DSA-65') {
+    if (needsAlgorithm && key.algorithm !== needsAlgorithm) {
       record(action, false, id)
       throw new ApiError(400, 'wrong_key_type')
     }
@@ -87,9 +92,30 @@ export function createMockApi({ initialKeys, delayMs = DELAY_MS, now = () => Dat
       record('generate', true, key.keyPairId)
       return { ...key }
     },
+    async encapsulate(id) {
+      await wait()
+      usable(id, 'encapsulate', 'ML-KEM-1024')
+      const ciphertext = randomBase64(1568)
+      const sharedSecret = randomBase64(32)
+      secrets.set(`${id}|${ciphertext}`, sharedSecret)
+      record('encapsulate', true, id)
+      return { keyPairId: id, ciphertext, sharedSecret }
+    },
+    async decapsulate(id, ciphertext) {
+      await wait()
+      usable(id, 'decapsulate', 'ML-KEM-1024')
+      if (base64ByteLength(ciphertext) !== 1568) {
+        record('decapsulate', false, id)
+        throw new ApiError(400, 'invalid_request')
+      }
+      const known = `${id}|${ciphertext}`
+      if (!secrets.has(known)) secrets.set(known, randomBase64(32))
+      record('decapsulate', true, id)
+      return { keyPairId: id, sharedSecret: secrets.get(known) }
+    },
     async sign(id, message, context) {
       await wait()
-      usable(id, 'sign', true)
+      usable(id, 'sign', 'ML-DSA-65')
       const signature = randomBase64(3309)
       const known = `${id}|${message}|${context ?? ''}`
       signatures.set(known, [...(signatures.get(known) ?? []), signature])
@@ -98,7 +124,7 @@ export function createMockApi({ initialKeys, delayMs = DELAY_MS, now = () => Dat
     },
     async verify(id, message, signature, context) {
       await wait()
-      usable(id, 'verify', true)
+      usable(id, 'verify', 'ML-DSA-65')
       const valid = (signatures.get(`${id}|${message}|${context ?? ''}`) ?? []).includes(signature)
       record('verify', true, id)
       return { valid }

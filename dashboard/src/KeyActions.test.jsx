@@ -38,11 +38,14 @@ afterEach(() => {
 describe('which actions a key pair offers', () => {
   const rotated = (ends) => ({ ...DSA, status: 'rotated', gracePeriodEndsAt: ends })
   it.each([
-    ['active ML-DSA-65', DSA, { sign: true, verify: true, rotate: true, revoke: true }],
-    ['active ML-KEM-1024', KEM, { sign: false, verify: false, rotate: true, revoke: true }],
-    ['rotated, in grace', rotated('2026-11-24T00:00:00Z'), { sign: false, verify: true, rotate: false, revoke: true }],
-    ['rotated, grace over', rotated('2026-11-23T11:59:59Z'), { sign: false, verify: false, rotate: false, revoke: true }],
-    ['revoked', { ...DSA, status: 'revoked' }, { sign: false, verify: false, rotate: false, revoke: false }],
+    ['active ML-DSA-65', DSA, { sign: true, verify: true, encapsulate: false, decapsulate: false, rotate: true, revoke: true }],
+    ['active ML-KEM-1024', KEM, { sign: false, verify: false, encapsulate: true, decapsulate: true, rotate: true, revoke: true }],
+    ['rotated, in grace', rotated('2026-11-24T00:00:00Z'), { sign: false, verify: true, encapsulate: false, decapsulate: false, rotate: false, revoke: true }],
+    ['rotated, grace over', rotated('2026-11-23T11:59:59Z'), { sign: false, verify: false, encapsulate: false, decapsulate: false, rotate: false, revoke: true }],
+    ['rotated ML-KEM-1024, in grace', { ...KEM, status: 'rotated', gracePeriodEndsAt: '2026-11-24T00:00:00Z' }, { sign: false, verify: false, encapsulate: false, decapsulate: true, rotate: false, revoke: true }],
+    ['rotated ML-KEM-1024, grace over', { ...KEM, status: 'rotated', gracePeriodEndsAt: '2026-11-23T11:59:59Z' }, { sign: false, verify: false, encapsulate: false, decapsulate: false, rotate: false, revoke: true }],
+    ['revoked', { ...DSA, status: 'revoked' }, { sign: false, verify: false, encapsulate: false, decapsulate: false, rotate: false, revoke: false }],
+    ['revoked ML-KEM-1024', { ...KEM, status: 'revoked' }, { sign: false, verify: false, encapsulate: false, decapsulate: false, rotate: false, revoke: false }],
   ])('%s', (_name, key, expected) => {
     const { inGrace: _ignored, ...allowed } = allowedActions(key, NOW)
     expect(allowed).toEqual(expected)
@@ -52,7 +55,7 @@ describe('which actions a key pair offers', () => {
     const { user } = setup([KEM])
     const actions = await openDetails(user, KEM.keyPairId)
     const names = within(actions).getAllByRole('button').map((b) => b.textContent)
-    expect(names).toEqual(['Rotate', 'Revoke'])
+    expect(names).toEqual(['Encapsulate', 'Decapsulate', 'Rotate', 'Revoke'])
   })
 
   it('a revoked key pair offers nothing but its audit log', async () => {

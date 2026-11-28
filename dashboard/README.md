@@ -31,6 +31,10 @@ Two views, switched in the top bar (the address shows which: `#keys` or `#audit`
 
 - **Key pairs**: generate a key pair, see the list, and open a key pair with **Show details**. There you can copy
   its ID and public key, and use the actions its state allows (KAN-33):
+  - **Encapsulate** and **Decapsulate** (ML-KEM-1024): Encapsulate makes a new 32-byte shared secret and the
+    1568-byte ciphertext that carries it. Decapsulate takes a ciphertext (**Use the last ciphertext** fills in the
+    one just made) and returns the secret it carries, and says whether it is the same as Encapsulate's. A changed
+    ciphertext gives an unrelated secret, not an error (FIPS 203). The secret stays hidden until **Show secret**.
   - **Sign** and **Verify** (ML-DSA-65): the message and the optional context are typed as text and sent as UTF-8.
     The signature comes back as Base64 with a copy button; Verify says "Valid" or "Not valid".
   - **Rotate**: a new key pair of the same algorithm, with a grace period of 0 to 90 days (default 7) during which
@@ -38,7 +42,8 @@ Two views, switched in the top bar (the address shows which: `#keys` or `#audit`
   - **Revoke**: asks once more ("Revoke for good"), since it cannot be undone.
   - **View audit log** opens the audit log for that key pair only.
 
-  A rotated key pair offers only Verify (until its grace period ends) and Revoke; a revoked one offers nothing.
+  A rotated key pair offers only Verify or Decapsulate (until its grace period ends) and Revoke; a revoked one
+  offers nothing.
   The API checks the same rules, so a stale page can still be refused, and the page then says why.
 - **Audit log**: every key operation of the team, newest first, with filters for action and result, **Load older**
   for older entries (25 at a time) and **Refresh**.
@@ -46,7 +51,7 @@ Two views, switched in the top bar (the address shows which: `#keys` or `#audit`
 ## Test and build
 
 ```bash
-npm test          # Vitest, 88 tests: the API client, the key list, the key actions and the audit log
+npm test          # Vitest, 108 tests: the API client, the key list, the key actions, the key exchange and the audit log
 npm run build     # production files in dist/
 npm run preview   # serves dist/ on http://127.0.0.1:4173 with the content security policy
 ```
@@ -73,6 +78,9 @@ the page never scrolls sideways, down to 320 px. Fonts: Schibsted Grotesk and Ma
 - The page never receives a private key: the API returns only the key ID, algorithm, status, public key and time.
 - Messages, contexts and signatures typed into Sign and Verify stay in the page's memory only. They are never
   stored, logged or put in the address, and they are gone when the form closes.
+- The same goes for ciphertexts and shared secrets in Encapsulate and Decapsulate. A shared secret is hidden until
+  **Show secret** is pressed, hidden again for every new result and has no copy button, because a copied secret
+  stays in the clipboard history. It is gone when the key pair's details close.
 - The API key is typed into a masked field and kept in memory only. It is not a password field, so the browser
   does not offer to save it as a login. If you tick "Remember until this browser tab is closed", it is also kept in the tab's `sessionStorage`, which the browser deletes when the tab closes. It is
   never put in `localStorage`, a cookie, the URL, the source code or a committed file.

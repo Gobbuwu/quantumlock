@@ -977,6 +977,39 @@ table.keys {
   font-size: 0.9375rem;
 }
 
+.secret {
+  margin-top: 14px;
+}
+.secret-label {
+  display: block;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.secret-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 6px;
+}
+.secret-value {
+  flex: 1 1 18rem;
+  min-width: 0;
+  padding: 10px 12px;
+  font: 0.75rem/1.6 var(--mono);
+  color: var(--ink);
+  word-break: break-all;
+  background: var(--ground);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.secret-hidden {
+  color: var(--muted);
+  letter-spacing: 0.08em;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
 .verdict {
   margin: 16px 0 0;
   padding: 12px 14px;
