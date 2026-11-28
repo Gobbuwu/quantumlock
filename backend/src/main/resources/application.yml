@@ -72,6 +72,10 @@ quantumlock:
     # and the most a caller may ask for. 0 ends the old key pair's use at once.
     default-grace-period-days: ${ROTATION_GRACE_DAYS:7}
     max-grace-period-days: ${ROTATION_MAX_GRACE_DAYS:90}
+  api-keys:
+    # The most API keys a team may have that are not revoked (KAN-46, 1 to 1000). Over it, POST /api/v1/api-keys
+    # answers 409 {"error":"api_key_limit_reached"}. The issue-api-key command skips this cap.
+    max-active-per-team: ${API_KEYS_MAX_ACTIVE:10}
   security:
     # Host names the API answers to (comma separated). Requests with any other Host header get 400.
     allowed-hosts: ${ALLOWED_HOSTS:localhost,127.0.0.1}

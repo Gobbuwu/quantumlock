@@ -18,6 +18,9 @@ import com.quantumlock.account.AccountRepository;
  * <p>The Maven plugin splits the arguments on spaces, not commas. A first argument that only starts with the
  * command's name, such as {@code issue-api-key,<id>}, is refused instead of starting the web server (KAN-41).
  *
+ * <p>The command skips the cap on API keys per team (API_KEYS_MAX_ACTIVE, KAN-46), because it is the way back in
+ * when every key is lost; it says so when the team is over the cap.
+ *
  * <p>Without an account id it uses the demo team from database/seed.sql. The key is printed once to the
  * console, not through the logger, so it does not end up in log files. Only its hash is stored.
  */
@@ -92,6 +95,14 @@ public final class IssueApiKeyCommand {
         out.println("It is shown only this once. Store it somewhere safe and send it in the X-API-Key header.");
         out.println("Never commit it to git. Revoke it with DELETE /api/v1/api-keys/{key id}.");
         out.println();
+        long active = apiKeys.activeCount(accountId);
+        if (active > apiKeys.maxActive()) {
+            // This command skips the cap on purpose (it is the way back in), but says so.
+            out.println("Note: this team now has " + active + " API keys that are not revoked, more than"
+                    + " API_KEYS_MAX_ACTIVE (" + apiKeys.maxActive() + "). Until some are revoked, the API refuses"
+                    + " to create more. Revoke the ones you no longer use.");
+            out.println();
+        }
         return 0;
     }
 }

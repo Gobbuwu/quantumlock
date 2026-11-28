@@ -37,6 +37,7 @@ own computer only (no TLS yet). That is the default and it is enforced by the se
 | Loosely typed input changes meaning | Number fields take JSON numbers only and whole ones: `"7"`, `7.5` and `true` are refused with 400, not turned into 7 | `spring.jackson.*` in `application.yml` |
 | An application using the SDK leaks its API key or a shared secret | The Java SDK sends the key in the `X-API-Key` header only, refuses plain `http://` except on the same computer, never follows redirects, times out every call and checks every answer strictly. The key and secrets never appear in `toString()`, exception messages or logs, and `SharedSecret` can be wiped | `sdk/quantumlock-client` |
 | Floods of requests or API-key guessing | Each API key may make 120 requests per minute. A client address that fails the API-key check 20 times in a minute gets 429 for its failed checks for the rest of that minute, but a valid key is always checked first and never refused because of its address: every local program shares 127.0.0.1, so one of them must not lock out the others (KAN-36). A key carries 256 random bits, so guessing stays impractical without a lock. Both get 429 `rate_limited` with `Retry-After`, before any other work. Counting uses the connection's address only, never a forwarding header. At most 10,000 keys and 10,000 addresses are tracked: when a table is full, new ones are refused until a minute has passed, so a flood cannot use up memory. Both limits are settings (`RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_FAILED_CHECKS_PER_MINUTE`) | `RateLimiter`, `ApiKeyAuthFilter` |
+| One API key creates API keys without end | A team can have at most `API_KEYS_MAX_ACTIVE` keys that are not revoked (default 10, 1 to 1000). Creating one more gets 409 `api_key_limit_reached` and creates nothing. The count and the insert run with the team's account row locked, so requests at the same moment cannot both pass. Only the `issue-api-key` command skips the cap (KAN-46) | `ApiKeyService`, `ApiKeySettings` |
 | The API key shows on screen, in a screenshot or in a saved log | Demo setup shows a new key masked (`ql_test_...` and the last four characters) and prints it in full only when the person presses S or passes `--show-key`. C copies it: on Windows the copy is marked so it stays out of clipboard history and is not synced to other devices, and Enter clears the clipboard if it still holds the key. The key reaches a clipboard tool through standard input only, never a command line or a file. Without a terminal, setup stops before it changes anything. The dashboard's key field stays masked unless Show is pressed, hides again when the form is sent and is not a password field, so browsers do not offer to save the key | `demo/common.ps1`, `demo/common.sh`, `ApiKeyForm` |
 | Another account on the computer reads the demo's secrets | Setup creates `backend/.env` already restricted to the current user (mode 600, or on Windows an ACL for the current user only with nothing inherited), as part of creating it, and never over an existing file. Database passwords reach psql through its environment (`\getenv`), never its command line, where other users could see them in the process list | `demo/common.ps1`, `demo/setup.sh`, `e2e/run.sh` |
 | Secrets or keys committed by accident | `.env` files and key files (`*.pem`, `*.key`, `*.p12`, `*.jks`) are ignored by git | `.gitignore` |
@@ -89,6 +90,10 @@ Nothing here makes the application impossible to attack. These gaps are known an
 - Audit row ids are one sequence for all teams, so the gap between two of a team's ids shows roughly how much
   other teams did in between. Acceptable on one computer; a hosted service should return opaque ids instead.
 - Creating and revoking API keys is not in the audit log yet: `audit_logs.action` allows only key-pair actions.
+- Any API key of a team can create and revoke that team's API keys; there is no separate admin permission. Since
+  KAN-46 a team can have at most `API_KEYS_MAX_ACTIVE` keys that are not revoked (default 10), so one key can no
+  longer create keys without end, but a stolen key can still create a replacement while there is room. A hosted
+  version needs an admin permission for key management, and audit rows for creating and revoking keys.
 - Anyone who can run the backend on the computer can issue a key with `issue-api-key`. That person can also
   read the database and `.env`, so this gives them nothing new.
 - **No TLS.** Traffic is plain HTTP, which is acceptable only because it never leaves the computer.
@@ -196,6 +201,18 @@ Done in KAN-45. Keep these true:
 - `limit` and `before` are checked strictly (one spelling per value) and any bad value gets the same 400
   `invalid_request`, which repeats nothing from the request.
 - The SDK's `listKeyPairs()` stops after 10,000 key pairs, so a broken or hostile API cannot keep it paging forever.
+
+### Limit on API keys (KAN-46)
+
+Done in KAN-46. Keep these true:
+
+- `POST /api/v1/api-keys` counts the team's keys that are not revoked and creates one only below
+  `API_KEYS_MAX_ACTIVE` (1 to 1000, the backend does not start with another value). Over it: 409
+  `api_key_limit_reached` and nothing is created.
+- The count and the insert run in one transaction with the team's account row locked (`findForUpdate`), so two
+  requests at the same moment cannot both pass the check. `ApiKeyLimitTest` sends 8 at once with room for one;
+  without the lock all 8 got through on PostgreSQL.
+- Only the `issue-api-key` command skips the cap, and it says so. Never let an API call skip it.
 
 ### SDK (task 5.1 and later)
 

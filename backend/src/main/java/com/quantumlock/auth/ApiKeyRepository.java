@@ -14,4 +14,7 @@ public interface ApiKeyRepository extends JpaRepository<ApiKeyEntity, UUID> {
     List<ApiKeyEntity> findByAccountIdOrderByCreatedAtDesc(UUID accountId);
 
     Optional<ApiKeyEntity> findByApiKeyIdAndAccountId(UUID apiKeyId, UUID accountId);
+
+    /** Keys of the account that are not revoked: what the cap counts (KAN-46). */
+    long countByAccountIdAndRevokedFalse(UUID accountId);
 }

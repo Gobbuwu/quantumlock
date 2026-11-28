@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.quantumlock.account.AccountRepository;
 import com.quantumlock.api.ApiException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -16,13 +17,36 @@ import org.springframework.transaction.annotation.Transactional;
 public class ApiKeyService {
 
     private final ApiKeyRepository apiKeys;
+    private final AccountRepository accounts;
+    private final ApiKeySettings settings;
     private final Clock clock = Clock.systemUTC();
 
-    public ApiKeyService(ApiKeyRepository apiKeys) {
+    public ApiKeyService(ApiKeyRepository apiKeys, AccountRepository accounts, ApiKeySettings settings) {
         this.apiKeys = apiKeys;
+        this.accounts = accounts;
+        this.settings = settings;
     }
 
-    /** Creates a key for the account. Only its hash is stored; the key is returned once, here. */
+    /**
+     * Creates a key for the account through the API, only while the team has fewer than API_KEYS_MAX_ACTIVE keys
+     * that are not revoked (KAN-46). Otherwise 409 api_key_limit_reached and nothing is created. The team's
+     * account row stays locked from the count to the insert, so two requests at the same moment cannot both pass
+     * the check.
+     */
+    @Transactional
+    public IssuedApiKey issueWithinLimit(UUID accountId, String environment) {
+        // The caller's key belongs to this account, so it exists; the lookup is for the lock.
+        accounts.findForUpdate(accountId).orElseThrow(IllegalStateException::new);
+        if (apiKeys.countByAccountIdAndRevokedFalse(accountId) >= settings.maxActive()) {
+            throw new ApiException(HttpStatus.CONFLICT, "api_key_limit_reached");
+        }
+        return issue(accountId, environment);
+    }
+
+    /**
+     * Creates a key for the account without checking the cap. Only for the issue-api-key command, which is the
+     * way back in when every key is lost, and for tests. Only its hash is stored; the key is returned once, here.
+     */
     @Transactional
     public IssuedApiKey issue(UUID accountId, String environment) {
         String key = ApiKeys.newKey(environment);
@@ -45,6 +69,17 @@ public class ApiKeyService {
                 .filter(stored -> ApiKeys.sameHash(hash, stored.getKeyHash()))
                 .filter(stored -> !stored.isRevoked())
                 .map(stored -> new Caller(stored.getAccountId(), stored.getApiKeyId()));
+    }
+
+    /** Keys of the account that are not revoked. */
+    @Transactional(readOnly = true)
+    public long activeCount(UUID accountId) {
+        return apiKeys.countByAccountIdAndRevokedFalse(accountId);
+    }
+
+    /** The cap that {@link #issueWithinLimit} enforces. */
+    public int maxActive() {
+        return settings.maxActive();
     }
 
     @Transactional(readOnly = true)
