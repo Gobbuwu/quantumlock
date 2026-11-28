@@ -2,6 +2,8 @@
 // them in the list. Also: a wrong key is refused, the key is forgotten on reload unless the user opts in, and
 // "Forget API key" removes it. e2e/run.sh then checks the database rows.
 // The page is the production build under its content security policy (KAN-22, R1): any CSP violation fails a test.
+import { readFile } from 'node:fs/promises'
+
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 
@@ -186,6 +188,22 @@ test('sign, verify, rotate and revoke an ML-DSA-65 key pair, then read its audit
   await page.getByLabel('Action').selectOption('verify')
   await expect(auditRows).toHaveCount(2)
   await expect(auditRows.first()).toContainText('Success') // "not valid" is still a successful check
+
+  // KAN-47: the filtered log downloads as CSV, under the page's content security policy.
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Export CSV' }).click(),
+  ])
+  const keyId = await auditRows.first().locator('code.key-id').first().getAttribute('title')
+  expect(keyId.startsWith(shortId.slice(0, 8))).toBe(true)
+  expect(download.suggestedFilename()).toMatch(new RegExp(`^quantumlock-audit-\\d{4}-\\d{2}-\\d{2}-${keyId.slice(0, 8)}-verify\\.csv$`))
+  const csv = await readFile(await download.path(), 'utf8')
+  const lines = csv.split('\r\n')
+  expect(lines[0]).toBe('id,time,action,result,key_pair_id,api_key_id')
+  expect(lines.slice(1, 3).map((line) => line.split(',')[2])).toEqual(['verify', 'verify'])
+  expect(lines.slice(1, 3).every((line) => line.split(',')[4] === keyId)).toBe(true)
+  expect(lines[3]).toBe('')
+  await expect(page.getByRole('status').filter({ hasText: 'Exported 2 entries' })).toBeVisible()
   expect(page.url()).not.toContain('Invoice')
   expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
 })

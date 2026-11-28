@@ -47,12 +47,14 @@ Two views, switched in the top bar (the address shows which: `#keys` or `#audit`
   offers nothing.
   The API checks the same rules, so a stale page can still be refused, and the page then says why.
 - **Audit log**: every key operation of the team, newest first, with filters for action and result, **Load older**
-  for older entries (25 at a time) and **Refresh**.
+  for older entries (25 at a time), **Refresh** and **Export CSV**. Export CSV downloads every entry that matches
+  the filters (not only the rows on screen) as a CSV file, newest first, at most 5,000 entries per file. The file is
+  built in the browser from the same audit log API; it can be cancelled while it runs.
 
 ## Test and build
 
 ```bash
-npm test          # Vitest, 114 tests: the API client, the key list and its pages, the key actions, the key exchange and the audit log
+npm test          # Vitest, 135 tests: the API client, the key list and its pages, the key actions, the key exchange, the audit log and its CSV export
 npm run build     # production files in dist/
 npm run preview   # serves dist/ on http://127.0.0.1:4173 with the content security policy
 ```

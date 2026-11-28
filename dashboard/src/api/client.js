@@ -125,6 +125,8 @@ export function describeError(error) {
       return 'The server could not complete that, and nothing was changed. Try again.'
     case 'payload_too_large':
       return 'That is too much data for one request. Messages can be up to 32 KiB.'
+    case 'unexpected_response':
+      return 'The API sent an answer the dashboard did not expect. Try again.'
     case 'invalid_request':
       return 'The API refused the request as malformed. Check the values you entered and try again.'
     default:

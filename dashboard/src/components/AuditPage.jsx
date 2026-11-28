@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { describeError } from '../api/client.js'
+import { AUDIT_ACTIONS, downloadText, exportFileName, MAX_EXPORT_ROWS, readAllRows, toCsv } from './auditCsv.js'
 import { formatDate, shortId } from './format.js'
 import LatticeGlyph from './LatticeGlyph.jsx'
 
-export const AUDIT_ACTIONS = ['generate', 'encapsulate', 'decapsulate', 'sign', 'verify', 'rotate', 'revoke']
+export { AUDIT_ACTIONS }
 const PAGE_SIZE = 25
 
 /**
@@ -21,6 +22,48 @@ export default function AuditPage({ api, keyPairId = null, onUnauthorized }) {
   const [error, setError] = useState(null)
   // Only the newest request may update the page, so a slow answer for old filters cannot overwrite a new one.
   const latest = useRef(0)
+  // CSV export (KAN-47): null, or { rows } while running. exportNote is the last export's outcome.
+  const [exporting, setExporting] = useState(null)
+  const [exportNote, setExportNote] = useState(null)
+  const cancelExport = useRef(false)
+
+  async function exportCsv() {
+    const filters = {
+      keyPairId: keyPairId ?? undefined,
+      action: action || undefined,
+      status: result || undefined,
+    }
+    cancelExport.current = false
+    setExporting({ rows: 0 })
+    setExportNote(null)
+    try {
+      const read = await readAllRows(api, filters, {
+        onProgress: (rows) => setExporting({ rows }),
+        isCancelled: () => cancelExport.current,
+      })
+      if (read.cancelled) {
+        setExportNote({ ok: true, text: 'Export cancelled. Nothing was downloaded.' })
+        return
+      }
+      const fileName = exportFileName(filters)
+      downloadText(toCsv(read.entries), fileName)
+      const count = `${read.entries.length} ${read.entries.length === 1 ? 'entry' : 'entries'}`
+      setExportNote({
+        ok: true,
+        text: read.truncated
+          ? `Exported the newest ${MAX_EXPORT_ROWS} entries to ${fileName}. Any older ones were left out: narrow the filters to export them.`
+          : `Exported ${count} to ${fileName}.`,
+      })
+    } catch (e) {
+      if (e?.code === 'unauthorized' && onUnauthorized) {
+        onUnauthorized()
+        return
+      }
+      setExportNote({ ok: false, text: `Nothing was exported. ${describeError(e)}` })
+    } finally {
+      setExporting(null)
+    }
+  }
 
   const fetchPage = useCallback(
     async (before) => {
@@ -67,10 +110,36 @@ export default function AuditPage({ api, keyPairId = null, onUnauthorized }) {
     <section className="panel audit" aria-labelledby={`${id}-title`}>
       <div className="panel-head">
         <h2 id={`${id}-title`}>Entries</h2>
-        <button type="button" className="button-secondary" onClick={reload} disabled={status === 'loading'}>
-          Refresh
-        </button>
+        <div className="panel-actions">
+          <button type="button" className="button-secondary" onClick={reload} disabled={status === 'loading'}>
+            Refresh
+          </button>
+          {exporting ? (
+            <>
+              <span className="panel-meta" role="status">
+                Exporting, {exporting.rows} {exporting.rows === 1 ? 'entry' : 'entries'} so far…
+              </span>
+              <button type="button" className="button-secondary" onClick={() => (cancelExport.current = true)}>
+                Cancel export
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="button-secondary"
+              onClick={exportCsv}
+              disabled={status !== 'ready' || entries.length === 0}
+            >
+              Export CSV
+            </button>
+          )}
+        </div>
       </div>
+      {exportNote && (
+        <p className={exportNote.ok ? 'panel-note export-note' : 'problem panel-problem'} role={exportNote.ok ? 'status' : 'alert'}>
+          {exportNote.text}
+        </p>
+      )}
       <div className="audit-filters">
         <label className="filter" htmlFor={`${id}-action`}>
           Action
