@@ -190,6 +190,46 @@ test('sign, verify, rotate and revoke an ML-DSA-65 key pair, then read its audit
   expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
 })
 
+test('encapsulate and decapsulate with an ML-KEM-1024 key pair through the real API', async ({ page }) => {
+  await page.goto('/')
+  await enterKey(page, apiKey)
+  await expect(rows(page)).toHaveCount(4)
+  // The ML-KEM-1024 key pair generated in the first test.
+  const row = rows(page).filter({ hasText: 'ML-KEM-1024' }).first()
+  const shortId = (await row.locator('code.key-id').textContent()).trim()
+  await page.getByRole('button', { name: `Show details of ${shortId}` }).click()
+  const actions = page.getByRole('group', { name: `Actions for ${shortId}` })
+
+  await actions.getByRole('button', { name: 'Encapsulate' }).click()
+  const encForm = page.getByRole('form', { name: 'Encapsulate a shared secret' })
+  await encForm.getByRole('button', { name: 'Make a shared secret' }).click()
+  const ciphertext = await encForm.getByRole('textbox', { name: 'Ciphertext' }).inputValue()
+  expect(Buffer.from(ciphertext, 'base64')).toHaveLength(1568)
+  await expect(encForm.getByLabel('Shared secret hidden')).toBeVisible()
+  await encForm.getByRole('button', { name: 'Show secret' }).click()
+  const secret = (await encForm.locator('code.secret-value').textContent()).trim()
+  expect(Buffer.from(secret, 'base64')).toHaveLength(32)
+
+  // The server opens the ciphertext with the private key: the same secret comes back.
+  await actions.getByRole('button', { name: 'Decapsulate' }).click()
+  const decForm = page.getByRole('form', { name: 'Decapsulate a ciphertext' })
+  await decForm.getByRole('button', { name: 'Use the last ciphertext' }).click()
+  await decForm.getByRole('button', { name: 'Get the shared secret' }).click()
+  await expect(decForm.getByText(/^Same secret as Encapsulate made\./)).toBeVisible()
+
+  // One changed character: no error, just an unrelated secret (FIPS 203 implicit rejection).
+  const changed = (ciphertext[10] === 'A' ? 'B' : 'A')
+  await decForm.getByLabel('Ciphertext').fill(ciphertext.slice(0, 10) + changed + ciphertext.slice(11))
+  await decForm.getByRole('button', { name: 'Get the shared secret' }).click()
+  await expect(decForm.getByText(/^Not the same secret as Encapsulate made\./)).toBeVisible()
+  await expect(decForm.getByRole('alert')).toHaveCount(0)
+
+  expect(page.url()).not.toContain(secret)
+  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
+  const results = await new AxeBuilder({ page }).analyze()
+  expect(results.violations.map((v) => v.id), 'axe on the key exchange forms').toEqual([])
+})
+
 // KAN-38: no axe-core violations on any view, at desktop and phone width, in the dark and the light theme.
 test('axe-core finds no accessibility violations on any view', async ({ page }) => {
   const check = async (what) => {

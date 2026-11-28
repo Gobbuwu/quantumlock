@@ -215,6 +215,10 @@ Done in task 5.1. Keep these true when the SDK grows:
 - Done in KAN-33: what is typed into Sign and Verify stays in component state only, never in storage, the address
   or a log. Revoking asks for a second, explicit confirmation. The page offers only what a key pair's state allows,
   but the API's checks stay the rule: the page must never be the only check.
+- Done in KAN-44: Encapsulate and Decapsulate in the dashboard. The shared secret is a key: it stays in component
+  state only, is hidden until Show is pressed, starts hidden again for every new result and has no copy button
+  (a copied secret stays in the clipboard history). Answers of the wrong size are not shown. A changed ciphertext is
+  shown as "not the same secret", never as an error, so the page adds nothing to FIPS 203 implicit rejection.
 
 ## Reporting a problem
 

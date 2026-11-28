@@ -1,4 +1,4 @@
-/** Text and Base64 helpers for signing. Nothing here keeps a copy of what it converts. */
+/** Text and Base64 helpers for signing and key exchange. Nothing here keeps a copy of what it converts. */
 
 const encoder = new TextEncoder()
 
@@ -24,4 +24,14 @@ export function bytesToBase64(bytes) {
 /** Standard Base64 with padding, as the API sends it, so a pasted signature can be checked before it is sent. */
 export function isBase64(text) {
   return text.length > 0 && text.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(text)
+}
+
+/** Number of bytes a strict Base64 text decodes to, or -1 when it is not strict Base64. */
+export function base64ByteLength(text) {
+  if (!isBase64(text)) return -1
+  try {
+    return atob(text).length
+  } catch {
+    return -1
+  }
 }

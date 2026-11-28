@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
-import { describeError } from '../api/client.js'
 import { isBase64, utf8Length, utf8ToBase64 } from './encoding.js'
 import { formatDate, shortId } from './format.js'
+import { DecapsulateForm, EncapsulateForm } from './KeyExchangeForms.jsx'
 import {
   allowedActions,
   DEFAULT_GRACE_DAYS,
@@ -9,19 +9,24 @@ import {
   MAX_GRACE_DAYS,
   MAX_MESSAGE_BYTES,
 } from './keyRules.js'
+import { useCall } from './useCall.js'
 
 /**
- * What can be done with one key pair (KAN-33): sign and verify (ML-DSA-65), rotate and revoke. Only the actions
- * its state allows are shown. Messages and signatures live in this component's state only: they are never
- * stored, logged or put in the address.
+ * What can be done with one key pair (KAN-33): encapsulate and decapsulate (ML-KEM-1024), sign and verify
+ * (ML-DSA-65), rotate and revoke. Only the actions its state allows are shown. Messages, signatures, ciphertexts
+ * and shared secrets live in component state only: they are never stored, logged or put in the address.
  *
  * onChanged(replacementId) runs after a rotation or revocation, so the list can reload.
  */
 export default function KeyActions({ api, keyPair, onChanged, onUnauthorized }) {
   const allowed = allowedActions(keyPair)
-  const [open, setOpen] = useState(null) // sign | verify | rotate | revoke
+  const [open, setOpen] = useState(null) // encapsulate | decapsulate | sign | verify | rotate | revoke
+  // The latest encapsulation, so Decapsulate can offer its ciphertext and compare the secrets. Gone on close.
+  const [lastEncapsulation, setLastEncapsulation] = useState(null)
 
   const tabs = [
+    allowed.encapsulate && ['encapsulate', 'Encapsulate'],
+    allowed.decapsulate && ['decapsulate', 'Decapsulate'],
     allowed.sign && ['sign', 'Sign'],
     allowed.verify && ['verify', 'Verify'],
     allowed.rotate && ['rotate', 'Rotate'],
@@ -57,6 +62,10 @@ export default function KeyActions({ api, keyPair, onChanged, onUnauthorized }) 
           </a>
         </p>
       )}
+      {open === 'encapsulate' && allowed.encapsulate && (
+        <EncapsulateForm {...props} onEncapsulated={setLastEncapsulation} />
+      )}
+      {open === 'decapsulate' && allowed.decapsulate && <DecapsulateForm {...props} last={lastEncapsulation} />}
       {open === 'sign' && allowed.sign && <SignForm {...props} />}
       {open === 'verify' && allowed.verify && <VerifyForm {...props} />}
       {open === 'rotate' && allowed.rotate && <RotateForm {...props} onChanged={onChanged} />}
@@ -77,29 +86,6 @@ function RotatedNote({ keyPair, inGrace }) {
         : `Its grace period ended ${until}.`}
     </p>
   )
-}
-
-/** Runs an API call with the busy flag and turns failures into a sentence. */
-function useCall(onUnauthorized) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(null)
-  async function run(call) {
-    setBusy(true)
-    setError(null)
-    try {
-      return await call()
-    } catch (e) {
-      if (e?.code === 'unauthorized' && onUnauthorized) {
-        onUnauthorized()
-        return undefined
-      }
-      setError(describeError(e))
-      return undefined
-    } finally {
-      setBusy(false)
-    }
-  }
-  return { busy, error, setError, run }
 }
 
 /** Checks message and context sizes the way the API does, so the user hears about it before sending. */

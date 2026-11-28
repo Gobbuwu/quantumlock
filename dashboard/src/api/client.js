@@ -58,6 +58,10 @@ export function createApi(fetchImpl = (...args) => fetch(...args), baseUrl = '/a
   return {
     listKeys: () => request('/keys'),
     generateKey: (algorithm) => request('/keys/generate', { method: 'POST', body: { algorithm } }),
+    // ML-KEM-1024 key exchange. The ciphertext is Base64; the answers carry the shared secret, which the caller
+    // must not store or log.
+    encapsulate: (id) => request(`${key(id)}/encapsulate`, { method: 'POST' }),
+    decapsulate: (id, ciphertext) => request(`${key(id)}/decapsulate`, { method: 'POST', body: { ciphertext } }),
     // message, signature and context are Base64. An empty context is left out, which the API treats the same.
     sign: (id, message, context) =>
       request(`${key(id)}/sign`, { method: 'POST', body: context ? { message, context } : { message } }),
@@ -104,9 +108,9 @@ export function describeError(error) {
       return `Too many requests in the last minute. Nothing was done. Try again ${when}.`
     }
     case 'key_not_active':
-      return 'This key pair no longer allows that. A rotated key pair can only verify until its grace period ends, and a revoked one nothing. Reload the list to see its state.'
+      return 'This key pair no longer allows that. A rotated key pair can only verify or decapsulate until its grace period ends, and a revoked one nothing. Reload the list to see its state.'
     case 'wrong_key_type':
-      return 'This key pair has the wrong algorithm for that. Signing and verifying need an ML-DSA-65 key pair.'
+      return 'This key pair has the wrong algorithm for that. Signing and verifying need an ML-DSA-65 key pair, encapsulating and decapsulating an ML-KEM-1024 one.'
     case 'key_not_found':
       return 'The API has no such key pair for your team. Reload the list.'
     case 'operation_failed':
