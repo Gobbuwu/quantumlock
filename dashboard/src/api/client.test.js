@@ -8,11 +8,24 @@ function respond(status, body) {
 }
 
 describe('createApi', () => {
-  it('lists keys from GET /api/v1/keys', async () => {
-    const fetchImpl = respond(200, [{ keyPairId: 'a' }])
+  it('lists keys from GET /api/v1/keys, one page at a time', async () => {
+    const page = { keyPairs: [{ keyPairId: 'a' }], nextBefore: null }
+    const fetchImpl = respond(200, page)
 
-    await expect(createApi(fetchImpl).listKeys()).resolves.toEqual([{ keyPairId: 'a' }])
+    await expect(createApi(fetchImpl).listKeys()).resolves.toEqual(page)
     expect(fetchImpl).toHaveBeenCalledWith('/api/v1/keys', expect.objectContaining({ method: 'GET' }))
+    const second = respond(200, page)
+    await createApi(second).listKeys({ limit: 25, before: '7a2f91c4-0000-4000-8000-000000000002' })
+    expect(second).toHaveBeenCalledWith(
+      '/api/v1/keys?limit=25&before=7a2f91c4-0000-4000-8000-000000000002',
+      expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
+  it('reads one key pair', async () => {
+    const fetchImpl = respond(200, { keyPairId: 'a' })
+    await expect(createApi(fetchImpl).getKey('a/b')).resolves.toEqual({ keyPairId: 'a' })
+    expect(fetchImpl).toHaveBeenCalledWith('/api/v1/keys/a%2Fb', expect.objectContaining({ method: 'GET' }))
   })
 
   it('posts the chosen algorithm as JSON to generate a key', async () => {

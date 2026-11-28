@@ -29,7 +29,8 @@ npm run dev:mock
 
 Two views, switched in the top bar (the address shows which: `#keys` or `#audit`):
 
-- **Key pairs**: generate a key pair, see the list, and open a key pair with **Show details**. There you can copy
+- **Key pairs**: generate a key pair, see the list (25 at a time, **Load more** for older ones), and open a key
+  pair with **Show details**. There you can copy
   its ID and public key, and use the actions its state allows (KAN-33):
   - **Encapsulate** and **Decapsulate** (ML-KEM-1024): Encapsulate makes a new 32-byte shared secret and the
     1568-byte ciphertext that carries it. Decapsulate takes a ciphertext (**Use the last ciphertext** fills in the
@@ -51,7 +52,7 @@ Two views, switched in the top bar (the address shows which: `#keys` or `#audit`
 ## Test and build
 
 ```bash
-npm test          # Vitest, 108 tests: the API client, the key list, the key actions, the key exchange and the audit log
+npm test          # Vitest, 114 tests: the API client, the key list and its pages, the key actions, the key exchange and the audit log
 npm run build     # production files in dist/
 npm run preview   # serves dist/ on http://127.0.0.1:4173 with the content security policy
 ```

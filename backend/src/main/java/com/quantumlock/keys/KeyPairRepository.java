@@ -1,10 +1,12 @@
 package com.quantumlock.keys;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -17,6 +19,22 @@ import org.springframework.data.repository.query.Param;
 public interface KeyPairRepository extends JpaRepository<KeyPairEntity, UUID> {
 
     List<KeyPairEntity> findByAccountIdOrderByCreatedAtDesc(UUID accountId);
+
+    /**
+     * The newest key pairs of the account, ties on the time broken by the larger id: the first page of the list.
+     * The page size comes from {@code page}.
+     */
+    @Query("SELECT k FROM KeyPairEntity k WHERE k.accountId = :accountId ORDER BY k.createdAt DESC, k.keyPairId DESC")
+    List<KeyPairEntity> findNewest(@Param("accountId") UUID accountId, Pageable page);
+
+    /**
+     * The key pairs that come after the cursor row (time {@code time}, id {@code id}) in the same order: a later
+     * page. Keyset paging, so key pairs made while someone pages never repeat or push a row off a page.
+     */
+    @Query("SELECT k FROM KeyPairEntity k WHERE k.accountId = :accountId AND k.createdAt <= :time "
+            + "AND (k.createdAt < :time OR k.keyPairId < :id) ORDER BY k.createdAt DESC, k.keyPairId DESC")
+    List<KeyPairEntity> findOlder(@Param("accountId") UUID accountId, @Param("time") Instant time,
+            @Param("id") UUID id, Pageable page);
 
     Optional<KeyPairEntity> findByKeyPairIdAndAccountId(UUID keyPairId, UUID accountId);
 

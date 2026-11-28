@@ -76,8 +76,8 @@ class QuantumLockClientTest {
     @Test
     void listReturnsEveryKeyPairInOrder() {
         UUID second = UUID.randomUUID();
-        api.respond(200, "[" + keyPairJson(ID, "ML-KEM-1024", "active") + ","
-                + keyPairJson(second, "ML-DSA-65", "revoked") + "]");
+        api.respond(200, "{\"keyPairs\":[" + keyPairJson(ID, "ML-KEM-1024", "active") + ","
+                + keyPairJson(second, "ML-DSA-65", "revoked") + "],\"nextBefore\":null}");
 
         List<KeyPairInfo> keyPairs = client.listKeyPairs();
 
@@ -90,7 +90,7 @@ class QuantumLockClientTest {
 
     @Test
     void emptyList() {
-        api.respond(200, "[]");
+        api.respond(200, "{\"keyPairs\":[],\"nextBefore\":null}");
         assertThat(client.listKeyPairs()).isEmpty();
     }
 
@@ -154,7 +154,7 @@ class QuantumLockClientTest {
 
     @Test
     void aBasePathIsKept() throws Exception {
-        api.respond(200, "[]");
+        api.respond(200, "{\"keyPairs\":[],\"nextBefore\":null}");
         try (QuantumLockClient behindProxy = QuantumLockClient.builder().apiUrl(api.url() + "/quantumlock/")
                 .apiKey(API_KEY).build()) {
             behindProxy.listKeyPairs();
@@ -232,7 +232,7 @@ class QuantumLockClientTest {
     @Test
     void redirectsAreNotFollowed() throws Exception {
         try (FakeApi elsewhere = new FakeApi()) {
-            elsewhere.respond(200, "[]");
+            elsewhere.respond(200, "{\"keyPairs\":[],\"nextBefore\":null}");
             api.respond(request -> new FakeApi.Answer(302, "", Map.of("Location", elsewhere.url() + "/api/v1/keys"), 0));
 
             assertThatThrownBy(() -> client.listKeyPairs())
@@ -303,11 +303,21 @@ class QuantumLockClientTest {
     @ValueSource(strings = {
             "{}",
             "[{\"keyPairId\":\"0b5c1f64-3f4e-4c1a-9a51-6d2b8f0c7e11\"}]",
+            "{\"keyPairs\":" + "[{\"keyPairId\":\"0b5c1f64-3f4e-4c1a-9a51-6d2b8f0c7e11\"}]" + ",\"nextBefore\":null}",
             "[" + "{\"keyPairId\":\"0b5c1f64-3f4e-4c1a-9a51-6d2b8f0c7e11\",\"algorithm\":\"RSA-2048\",\"status\":\"active\",\"publicKey\":\"AA==\",\"createdAt\":\"2026-11-22T10:15:30Z\"}" + "]",
+            "{\"keyPairs\":" + "[" + "{\"keyPairId\":\"0b5c1f64-3f4e-4c1a-9a51-6d2b8f0c7e11\",\"algorithm\":\"RSA-2048\",\"status\":\"active\",\"publicKey\":\"AA==\",\"createdAt\":\"2026-11-22T10:15:30Z\"}" + "]" + ",\"nextBefore\":null}",
             "[" + "{\"keyPairId\":\"0b5c1f64-3f4e-4c1a-9a51-6d2b8f0c7e11\",\"algorithm\":\"ML-KEM-1024\",\"status\":\"lost\",\"publicKey\":\"AA==\",\"createdAt\":\"2026-11-22T10:15:30Z\"}" + "]",
+            "{\"keyPairs\":" + "[" + "{\"keyPairId\":\"0b5c1f64-3f4e-4c1a-9a51-6d2b8f0c7e11\",\"algorithm\":\"ML-KEM-1024\",\"status\":\"lost\",\"publicKey\":\"AA==\",\"createdAt\":\"2026-11-22T10:15:30Z\"}" + "]" + ",\"nextBefore\":null}",
             "[" + "{\"keyPairId\":\"0b5c1f64-3f4e-4c1a-9a51-6d2b8f0c7e11\",\"algorithm\":\"ML-KEM-1024\",\"status\":\"active\",\"publicKey\":\"AA==\",\"createdAt\":\"yesterday\"}" + "]",
+            "{\"keyPairs\":" + "[" + "{\"keyPairId\":\"0b5c1f64-3f4e-4c1a-9a51-6d2b8f0c7e11\",\"algorithm\":\"ML-KEM-1024\",\"status\":\"active\",\"publicKey\":\"AA==\",\"createdAt\":\"yesterday\"}" + "]" + ",\"nextBefore\":null}",
             "[" + "{\"keyPairId\":\"0b5c1f64-3f4e-4c1a-9a51-6d2b8f0c7e11\",\"algorithm\":\"ML-KEM-1024\",\"status\":\"active\",\"publicKey\":7,\"createdAt\":\"2026-11-22T10:15:30Z\"}" + "]",
+            "{\"keyPairs\":" + "[" + "{\"keyPairId\":\"0b5c1f64-3f4e-4c1a-9a51-6d2b8f0c7e11\",\"algorithm\":\"ML-KEM-1024\",\"status\":\"active\",\"publicKey\":7,\"createdAt\":\"2026-11-22T10:15:30Z\"}" + "]" + ",\"nextBefore\":null}",
             "[1]",
+            "{\"keyPairs\":" + "[1]" + ",\"nextBefore\":null}",
+            "{\"keyPairs\":{},\"nextBefore\":null}",
+            "{\"nextBefore\":null}",
+            "{\"keyPairs\":[],\"nextBefore\":\"not-a-uuid\"}",
+            "{\"keyPairs\":[],\"nextBefore\":7}",
     })
     void malformedListResponsesAreRefused(String body) {
         api.respond(200, body);
@@ -336,7 +346,7 @@ class QuantumLockClientTest {
 
     @Test
     void aSlowApiTimesOut() {
-        api.respond(request -> new FakeApi.Answer(200, "[]", Map.of(), 4_000));
+        api.respond(request -> new FakeApi.Answer(200, "{\"keyPairs\":[],\"nextBefore\":null}", Map.of(), 4_000));
         assertThatThrownBy(() -> client.listKeyPairs()).isInstanceOf(QuantumLockTransportException.class);
     }
 
@@ -352,7 +362,7 @@ class QuantumLockClientTest {
 
     @Test
     void anInterruptedCallKeepsTheInterruptFlag() {
-        api.respond(request -> new FakeApi.Answer(200, "[]", Map.of(), 1_000));
+        api.respond(request -> new FakeApi.Answer(200, "{\"keyPairs\":[],\"nextBefore\":null}", Map.of(), 1_000));
         Thread.currentThread().interrupt();
         try {
             assertThatThrownBy(() -> client.listKeyPairs()).isInstanceOf(QuantumLockTransportException.class);

@@ -101,17 +101,59 @@ public final class QuantumLockClient implements AutoCloseable {
         return keyPair(call("POST", "/api/v1/keys/generate", body, 201));
     }
 
-    /** All key pairs of the account the API key belongs to, newest first. */
+    /** Most key pairs {@link #listKeyPairs()} reads before it gives up, so a broken API cannot keep it paging. */
+    public static final int MAX_LISTED_KEY_PAIRS = 10_000;
+
+    /**
+     * All key pairs of the account the API key belongs to, newest first. Reads every page, {@value
+     * KeyPairQuery#MAX_LIMIT} at a time; throws {@link QuantumLockResponseException} after {@value
+     * #MAX_LISTED_KEY_PAIRS} key pairs (use {@link #listKeyPairs(KeyPairQuery)} to page through more).
+     */
     public List<KeyPairInfo> listKeyPairs() {
-        JsonNode list = call("GET", "/api/v1/keys", null, 200);
-        if (!list.isArray()) {
-            throw new QuantumLockResponseException("response is not a list");
+        List<KeyPairInfo> all = new ArrayList<>();
+        KeyPairQuery query = KeyPairQuery.newest().limit(KeyPairQuery.MAX_LIMIT);
+        while (true) {
+            KeyPairPage page = listKeyPairs(query);
+            all.addAll(page.keyPairs());
+            if (page.nextBefore().isEmpty()) {
+                return List.copyOf(all);
+            }
+            if (all.size() >= MAX_LISTED_KEY_PAIRS) {
+                throw new QuantumLockResponseException("more than " + MAX_LISTED_KEY_PAIRS
+                        + " key pairs; page through them with listKeyPairs(KeyPairQuery)");
+            }
+            query = query.before(page.nextBefore().get());
+        }
+    }
+
+    /**
+     * One page of the account's key pairs, newest first. For the next page, call again with
+     * {@code query.before(page.nextBefore().get())} while {@code nextBefore()} is present.
+     */
+    public KeyPairPage listKeyPairs(KeyPairQuery query) {
+        Objects.requireNonNull(query, "query");
+        JsonNode page = call("GET", "/api/v1/keys?" + query.toQueryString(), null, 200);
+        JsonNode list = page.get("keyPairs");
+        if (!page.isObject() || list == null || !list.isArray()) {
+            throw new QuantumLockResponseException("response is not a key pair page");
+        }
+        if (list.size() > query.limit()) {
+            throw new QuantumLockResponseException("response has more key pairs than asked for");
         }
         List<KeyPairInfo> keyPairs = new ArrayList<>(list.size());
         for (JsonNode item : list) {
             keyPairs.add(keyPair(item));
         }
-        return List.copyOf(keyPairs);
+        UUID nextBefore = null;
+        if (!optional(page, "nextBefore")) {
+            nextBefore = uuid(page, "nextBefore");
+            // The cursor is always the id of the page's last key pair, so a page that is not full has none.
+            if (keyPairs.size() != query.limit()
+                    || !nextBefore.equals(keyPairs.get(keyPairs.size() - 1).keyPairId())) {
+                throw new QuantumLockResponseException("response field nextBefore is not the last key pair");
+            }
+        }
+        return new KeyPairPage(keyPairs, nextBefore);
     }
 
     /** One key pair of the account. Throws {@link QuantumLockApiException} "key_not_found" for any other id. */

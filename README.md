@@ -209,7 +209,7 @@ list them (`GET /api/v1/api-keys`) and revoke one (`DELETE /api/v1/api-keys/{api
 | Endpoint | What it does |
 |---|---|
 | `POST /api/v1/keys/generate` | Makes a key pair: `{"algorithm": "ML-KEM-1024"}` or `{"algorithm": "ML-DSA-65"}` |
-| `GET /api/v1/keys` and `GET /api/v1/keys/{keyPairId}` | Lists your team's key pairs, or reads one |
+| `GET /api/v1/keys` and `GET /api/v1/keys/{keyPairId}` | Lists your team's key pairs one page at a time, or reads one |
 | `POST /api/v1/keys/{keyPairId}/encapsulate` | ML-KEM-1024: returns a fresh `sharedSecret` and its `ciphertext` |
 | `POST /api/v1/keys/{keyPairId}/decapsulate` | ML-KEM-1024: returns the `sharedSecret` from a `ciphertext` |
 | `POST /api/v1/keys/{keyPairId}/sign` | ML-DSA-65: returns a `signature` for a message |
@@ -223,7 +223,10 @@ list them (`GET /api/v1/api-keys`) and revoke one (`DELETE /api/v1/api-keys/{api
 <summary><b>Endpoint details</b> (request bodies, sizes, grace period, audit log paging)</summary>
 
 - `POST /api/v1/keys/generate` with `{"algorithm": "ML-KEM-1024"}` or `{"algorithm": "ML-DSA-65"}`
-- `GET /api/v1/keys` and `GET /api/v1/keys/{keyPairId}`
+- `GET /api/v1/keys` lists your team's key pairs, newest first, one page at a time (KAN-45):
+  `{"keyPairs": [...], "nextBefore": "..."}`. `limit` is 1 to 100 (default 50). When there are older key pairs,
+  pass `nextBefore` as `before` to get the next page; on the last page it is `null`. Before KAN-45 the answer was a
+  bare list. `GET /api/v1/keys/{keyPairId}` reads one key pair.
 - `POST /api/v1/keys/{keyPairId}/encapsulate` (no body) returns a fresh `sharedSecret` and the `ciphertext` that
   carries it; `POST /api/v1/keys/{keyPairId}/decapsulate` with `{"ciphertext": "..."}` returns the same
   `sharedSecret`. ML-KEM-1024 key pairs only. A sender can also encapsulate with the public key on their own
@@ -370,7 +373,7 @@ GitHub Actions runs it on Linux and macOS on every pull request that touches the
    refused. A wrong key must be refused with 401.
 5. **Rotation, upgrade and audit log API:** the script then rotates the sample app's ML-KEM key pair, revokes the
    replacement, checks that the rotated key cannot be rotated again and runs the database upgrade script twice. It
-   reads the whole audit log through the API, 7 rows a page, and one filtered page.
+   reads the whole audit log through the API, 7 rows a page, and one filtered page, and the key pair list 2 a page.
 6. **Database checks:** last, it checks in the database that all seven private keys are stored encrypted, that the
    rotated key pair points to its replacement with a 1-day grace period, that every generate, encapsulate,
    decapsulate, sign, verify, rotate and revoke call was audited and that the audit log API returned every row

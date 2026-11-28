@@ -1,10 +1,10 @@
 package com.quantumlock.keys;
 
-import java.util.List;
 import java.util.UUID;
 
 import com.quantumlock.account.CurrentAccount;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Key pair endpoints (task 3.2). */
@@ -39,9 +40,12 @@ public class KeyController {
     }
 
     @GetMapping
-    @Operation(summary = "List the account's key pairs, newest first")
-    public List<KeyPairResponse> list() {
-        return keys.list(currentAccount.accountId()).stream().map(KeyPairResponse::from).toList();
+    @Operation(summary = "List the account's key pairs, newest first, one page at a time. Pass nextBefore as before "
+            + "to get the next page.")
+    public KeyPairPage list(
+            @Parameter(description = "Most key pairs per page, 1 to 100 (default 50)") @RequestParam(required = false) String limit,
+            @Parameter(description = "nextBefore from the previous page") @RequestParam(required = false) String before) {
+        return keys.page(currentAccount.accountId(), KeyPairQuery.parse(limit, before));
     }
 
     @GetMapping("/{keyPairId}")

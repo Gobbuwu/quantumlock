@@ -16,8 +16,11 @@ import com.quantumlock.audit.AuditLogRepository;
 import com.quantumlock.crypto.PrivateKeyEncryptor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Key generation and lookup (task 3.2, use case UC-01 in the RRD), rotation and revocation (KAN-30). */
 @Service
@@ -138,8 +141,25 @@ public class KeyService {
         }
     }
 
-    public List<KeyPairEntity> list(UUID accountId) {
-        return keyPairs.findByAccountIdOrderByCreatedAtDesc(accountId);
+    /**
+     * One page of the account's key pairs, newest first (KAN-45). A cursor that is not one of the account's own key
+     * pairs, another team's or one that does not exist, is the same invalid request, so it tells nothing.
+     */
+    @Transactional(readOnly = true)
+    public KeyPairPage page(UUID accountId, KeyPairQuery query) {
+        // One extra row tells whether an older page exists, without a count query.
+        Pageable size = PageRequest.of(0, query.limit() + 1);
+        List<KeyPairEntity> rows;
+        if (query.before() == null) {
+            rows = keyPairs.findNewest(accountId, size);
+        } else {
+            KeyPairEntity cursor = keyPairs.findByKeyPairIdAndAccountId(query.before(), accountId)
+                    .orElseThrow(KeyPairQuery::invalid);
+            rows = keyPairs.findOlder(accountId, cursor.getCreatedAt(), cursor.getKeyPairId(), size);
+        }
+        boolean more = rows.size() > query.limit();
+        List<KeyPairResponse> page = rows.stream().limit(query.limit()).map(KeyPairResponse::from).toList();
+        return new KeyPairPage(page, more ? page.get(page.size() - 1).keyPairId() : null);
     }
 
     /** A key of another account is reported exactly like a key that does not exist. */

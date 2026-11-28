@@ -81,9 +81,25 @@ export function createMockApi({ initialKeys, delayMs = DELAY_MS, now = () => Dat
   }
 
   return {
-    async listKeys() {
+    // Newest first, ties broken by the larger id, cut by keyset like the API.
+    async listKeys({ before, limit = 50 } = {}) {
       await wait()
-      return keys.map((key) => ({ ...key })).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      const order = (a, b) => b.createdAt.localeCompare(a.createdAt) || b.keyPairId.localeCompare(a.keyPairId)
+      const sorted = [...keys].sort(order)
+      let start = 0
+      if (before) {
+        start = sorted.findIndex((key) => key.keyPairId === before) + 1
+        if (start === 0) throw new ApiError(400, 'invalid_request')
+      }
+      const page = sorted.slice(start, start + limit).map((key) => ({ ...key }))
+      const more = start + limit < sorted.length
+      return { keyPairs: page, nextBefore: more ? page[page.length - 1].keyPairId : null }
+    },
+    async getKey(id) {
+      await wait()
+      const key = keys.find((k) => k.keyPairId === id)
+      if (!key) throw new ApiError(404, 'key_not_found')
+      return { ...key }
     },
     async generateKey(algorithm) {
       await wait()

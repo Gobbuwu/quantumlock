@@ -16,7 +16,8 @@ import { useCall } from './useCall.js'
  * (ML-DSA-65), rotate and revoke. Only the actions its state allows are shown. Messages, signatures, ciphertexts
  * and shared secrets live in component state only: they are never stored, logged or put in the address.
  *
- * onChanged(replacementId) runs after a rotation or revocation, so the list can reload.
+ * onChanged({ id, replacement, updated }) runs after a rotation (replacement: the new key pair) or a revocation
+ * (updated: the revoked key pair), so the list can update those rows.
  */
 export default function KeyActions({ api, keyPair, onChanged, onUnauthorized }) {
   const allowed = allowedActions(keyPair)
@@ -266,7 +267,7 @@ function RotateForm({ api, keyPair, onChanged, onUnauthorized }) {
       return
     }
     const replacement = await run(() => api.rotateKey(keyPair.keyPairId, Number(days)))
-    if (replacement) onChanged(replacement.keyPairId)
+    if (replacement) onChanged({ id: keyPair.keyPairId, replacement })
   }
 
   const use = keyPair.algorithm === 'ML-DSA-65' ? 'verify signatures' : 'decapsulate'
@@ -307,7 +308,7 @@ function RevokeConfirm({ api, keyPair, onChanged, onCancel, onUnauthorized }) {
 
   async function revoke() {
     const revoked = await run(() => api.revokeKey(keyPair.keyPairId))
-    if (revoked) onChanged(null)
+    if (revoked) onChanged({ id: keyPair.keyPairId, updated: revoked })
   }
 
   return (
