@@ -43,16 +43,21 @@ jobs:
           all=false
           if [ "$EVENT" = "pull_request" ]; then
             # The file list comes from the API, so nothing from the pull request is checked out or run here.
-            gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[].filename' >files.txt
-            echo "Changed files: $(wc -l <files.txt)"
+            # A renamed file is listed under both paths, so moving a file out of a folder still runs that folder's
+            # checks. GitHub lists at most 3000 files of a pull request; a list that long may be cut, so it runs
+            # every check.
+            gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[] | .filename, (.previous_filename // empty)' >files.txt
+            echo "Changed paths: $(wc -l <files.txt)"
+            if [ "$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.changed_files')" -ge 3000 ]; then all=true; fi
           else
             # Pushes to main and runs by hand check everything.
             all=true
             : >files.txt
           fi
           changed() { [ "$all" = true ] || grep -Eq "$1" files.txt; }
-          # A change to this file runs every check.
-          if grep -Fxq ".github/workflows/ci.yml" files.txt; then all=true; fi
+          # A change to this file, or to a shared action in .github/actions/ (start-postgres is used by demo.yml and
+          # e2e.yml), runs every check.
+          if grep -Eq '^(\.github/workflows/ci\.yml$|\.github/actions/)' files.txt; then all=true; fi
           pick() { if changed "$2"; then echo "$1=true"; else echo "$1=false"; fi; }
           {
             pick dashboard '^(dashboard/|\.github/workflows/dashboard-ci\.yml$)'
