@@ -216,6 +216,7 @@ list them (`GET /api/v1/api-keys`) and revoke one (`DELETE /api/v1/api-keys/{api
 | `POST /api/v1/keys/{keyPairId}/sign` | ML-DSA-65: returns a `signature` for a message |
 | `POST /api/v1/keys/{keyPairId}/verify` | ML-DSA-65: returns `{"valid": true}` or `{"valid": false}` |
 | `POST /api/v1/keys/{keyPairId}/rotate` | Replaces a key pair; the old one keeps a grace period |
+| `GET /api/v1/rotation-settings` | This server's default and longest grace period, in days |
 | `POST /api/v1/keys/{keyPairId}/revoke` | Stops a key pair for good |
 | `GET /api/v1/audit-logs` | Reads your team's audit log, newest first |
 | `POST /api/v1/api-keys`, `GET /api/v1/api-keys` and `DELETE /api/v1/api-keys/{apiKeyId}` | Creates, lists and revokes API keys |
@@ -245,6 +246,9 @@ list them (`GET /api/v1/api-keys`) and revoke one (`DELETE /api/v1/api-keys/{api
   can no longer encapsulate, sign or be rotated again. The default grace period is 7 days and the most a caller may
   ask for is 90. Both can be changed in `backend/.env` (`ROTATION_GRACE_DAYS`, `ROTATION_MAX_GRACE_DAYS`, see
   `.env.example`). 0 ends the old key pair's use at once.
+- `GET /api/v1/rotation-settings` returns `{"defaultGracePeriodDays": 7, "maxGracePeriodDays": 90}`: this server's
+  two settings, so a client (the dashboard, the SDK's `rotationSettings()`) can show them and check a grace period
+  before it sends one, instead of assuming 7 and 90.
 - `POST /api/v1/keys/{keyPairId}/revoke` stops an active or rotated key pair for good. It cannot be undone, and
   the key pair stays in the list, marked `revoked`, for the record.
 - `GET /api/v1/audit-logs` lists your team's audit log, newest first: every generate, encapsulate, decapsulate,
@@ -340,7 +344,8 @@ The Java SDK in `sdk/` has its own tests and CI. See [sdk/README.md](sdk/README.
   application's code (`MlDsa65KnownAnswerTest`)
 - key rotation and revocation: what each state allows, the grace period and its end, bad grace periods, two
   rotations (or a rotation and a revocation) at the same moment, other teams' keys and the audit log
-  (`KeyRotationApiTest`)
+  (`KeyRotationApiTest`), and the server's own grace period settings with values that are not the defaults
+  (`RotationSettingsApiTest`)
 - the audit log API: every field, newest first, paging that never repeats or skips a row (also while new rows
   arrive and when times are equal), the filters, the limits, other teams' rows and cursors and every bad
   parameter (`AuditLogApiTest`)

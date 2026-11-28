@@ -165,7 +165,13 @@ test('sign, verify, rotate and revoke an ML-DSA-65 key pair, then read its audit
   await expect(verifyForm.getByText(/^Not valid\./)).toBeVisible()
 
   // Rotate with a 1-day grace period: a new active key pair on top, the old one rotated and still able to verify.
+  // The form shows the server's settings (e2e/run.sh sets 3 and 30 days, KAN-49) and refuses more than 30.
   await actions.getByRole('button', { name: 'Rotate' }).click()
+  const rotateForm = page.getByRole('form', { name: 'Rotate this key pair' })
+  await expect(rotateForm.getByText("0 to 30. Leave it empty for this server's default of 3 days.", { exact: false })).toBeVisible()
+  await page.getByLabel('Grace period in days').fill('31')
+  await page.getByRole('button', { name: 'Rotate key pair' }).click()
+  await expect(rotateForm.getByRole('alert')).toContainText('from 0 to 30')
   await page.getByLabel('Grace period in days').fill('1')
   await page.getByRole('button', { name: 'Rotate key pair' }).click()
   await expect(rows(page)).toHaveCount(4)

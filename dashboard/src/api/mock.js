@@ -10,6 +10,9 @@ import { allowedActions } from '../components/keyRules.js'
 const DELAY_MS = 300
 const MOCK_API_KEY_ID = '4c1d2e3f-0000-4000-8000-00000000a11e'
 const DAY_MS = 24 * 60 * 60 * 1000
+/** The mock server's grace period settings: the API's defaults (ROTATION_GRACE_DAYS, ROTATION_MAX_GRACE_DAYS). */
+export const MOCK_DEFAULT_GRACE_DAYS = 7
+export const MOCK_MAX_GRACE_DAYS = 90
 
 function randomBase64(byteCount) {
   const bytes = new Uint8Array(byteCount)
@@ -145,9 +148,13 @@ export function createMockApi({ initialKeys, delayMs = DELAY_MS, now = () => Dat
       record('verify', true, id)
       return { valid }
     },
-    async rotateKey(id, gracePeriodDays) {
+    async rotationSettings() {
       await wait()
-      if (!Number.isInteger(gracePeriodDays) || gracePeriodDays < 0 || gracePeriodDays > 90) {
+      return { defaultGracePeriodDays: MOCK_DEFAULT_GRACE_DAYS, maxGracePeriodDays: MOCK_MAX_GRACE_DAYS }
+    },
+    async rotateKey(id, gracePeriodDays = MOCK_DEFAULT_GRACE_DAYS) {
+      await wait()
+      if (!Number.isInteger(gracePeriodDays) || gracePeriodDays < 0 || gracePeriodDays > MOCK_MAX_GRACE_DAYS) {
         throw new ApiError(400, 'invalid_request')
       }
       const old = usable(id, 'rotate')
