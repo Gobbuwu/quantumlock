@@ -18,8 +18,10 @@ export function formatDate(iso) {
   return Number.isNaN(date.getTime()) ? String(iso) : dateFormat.format(date)
 }
 
-/** "3 key pairs, 2 active" for the list header. */
-export function describeCount(keys) {
+/** "3 key pairs, 2 active" for the list header, or "25 key pairs shown, more exist" while pages are left. */
+export function describeCount(keys, more = false) {
+  const count = `${keys.length} key ${keys.length === 1 ? 'pair' : 'pairs'}`
+  if (more) return `${count} shown, more exist`
   const active = keys.filter((key) => key.status === 'active').length
-  return `${keys.length} key ${keys.length === 1 ? 'pair' : 'pairs'}, ${active} active`
+  return `${count}, ${active} active`
 }

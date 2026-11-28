@@ -178,6 +178,19 @@ ROTATE_ROWS="$(api GET "/api/v1/audit-logs?keyPairId=$SAMPLE_KEY_ID&action=rotat
 [ "$ROTATE_ROWS" = '"status":"failure" "status":"success" ' ] ||
   { echo "Filtered audit log page is wrong: $ROTATE_ROWS" >&2; exit 1; }
 echo "Read $(tr ',' '\n' <<<"$AUDIT_IDS" | grep -c .) audit rows through the API; the rotate filter found the refused and the successful rotation"
+
+log "Key pair list pages (KAN-45)"
+# Pages through the key pair list, 2 at a time, keeping the ids in order. The database check compares them with the table.
+KEY_IDS=""
+CURSOR=""
+for _ in $(seq 1 100); do
+  PAGE="$(api GET "/api/v1/keys?limit=2${CURSOR:+&before=$CURSOR}")"
+  KEY_IDS="$KEY_IDS$(grep -Eo '"keyPairId":"[0-9a-f-]{36}"' <<<"$PAGE" | grep -Eo '[0-9a-f-]{36}' | tr '\n' ',')"
+  CURSOR="$(grep -Eo '"nextBefore":"[0-9a-f-]{36}"' <<<"$PAGE" | grep -Eo '[0-9a-f-]{36}' || true)"
+  [ -n "$CURSOR" ] || break
+done
+KEY_IDS="${KEY_IDS%,}"
+echo "Read $(tr ',' '\n' <<<"$KEY_IDS" | grep -c .) key pairs through the API, 2 a page"
 rm -f "$WORK/api-key-header"
 for _ in 1 2; do
   PGPASSWORD="$DB_PASSWORD" psql -X -q -v ON_ERROR_STOP=1 -U "$APP_PGUSER" -f "$ROOT/database/upgrades/001-revoke-action.sql"
@@ -191,9 +204,9 @@ log "Database check"
 # successful "encapsulate" and one "decapsulate" entry for the sample app's ML-KEM key pair, one successful "sign" and
 # two successful "verify" entries for its ML-DSA key pair (a "no" answer is still a successful check), the rotated key
 # pair pointing at its revoked replacement, one successful and one refused "rotate" entry plus one "revoke" entry, and
-# the audit log API having returned every row exactly once, newest first.
+# the audit log API and the key pair list API having returned every row exactly once, newest first.
 RESULT="$(PGPASSWORD="$DB_PASSWORD" psql -X -tA -U "$APP_PGUSER" -v ON_ERROR_STOP=1 -v sample="$SAMPLE_KEY_ID" \
-  -v signing="$SIGNING_KEY_ID" -v replacement="$REPLACEMENT_ID" -v audit_ids="$AUDIT_IDS" <<'SQL'
+  -v signing="$SIGNING_KEY_ID" -v replacement="$REPLACEMENT_ID" -v audit_ids="$AUDIT_IDS" -v key_ids="$KEY_IDS" <<'SQL'
 SELECT
   (SELECT count(*) FROM key_pairs),
   (SELECT string_agg(algorithm, ',' ORDER BY algorithm) FROM key_pairs),
@@ -216,11 +229,12 @@ SELECT
   (SELECT status FROM key_pairs WHERE key_pair_id = :'replacement'::uuid),
   (SELECT string_agg(action || ':' || status, ',' ORDER BY action, status) FROM audit_logs
      WHERE key_pair_id IN (:'sample'::uuid, :'replacement'::uuid) AND action IN ('rotate', 'revoke')),
-  (SELECT string_agg(log_id::text, ',' ORDER BY created_at DESC, log_id DESC) FROM audit_logs) = :'audit_ids'
+  (SELECT string_agg(log_id::text, ',' ORDER BY created_at DESC, log_id DESC) FROM audit_logs) = :'audit_ids',
+  (SELECT string_agg(key_pair_id::text, ',' ORDER BY created_at DESC, key_pair_id DESC) FROM key_pairs) = :'key_ids'
 SQL
 )"
-EXPECTED="7|ML-DSA-65,ML-DSA-65,ML-DSA-65,ML-DSA-65,ML-KEM-1024,ML-KEM-1024,ML-KEM-1024|7|7|1|1|1|2|rotated,true,1 day|revoked|revoke:success,rotate:failure,rotate:success|t"
-echo "key pairs | algorithms | stored encrypted | generate audit rows | sample encapsulate | sample decapsulate | sample sign | sample verify | rotated | replacement | rotate and revoke audit rows | audit log API matches"
+EXPECTED="7|ML-DSA-65,ML-DSA-65,ML-DSA-65,ML-DSA-65,ML-KEM-1024,ML-KEM-1024,ML-KEM-1024|7|7|1|1|1|2|rotated,true,1 day|revoked|revoke:success,rotate:failure,rotate:success|t|t"
+echo "key pairs | algorithms | stored encrypted | generate audit rows | sample encapsulate | sample decapsulate | sample sign | sample verify | rotated | replacement | rotate and revoke audit rows | audit log API matches | key list API matches"
 echo "$RESULT"
 if [ "$RESULT" != "$EXPECTED" ]; then
   echo "Database check failed. Expected $EXPECTED" >&2

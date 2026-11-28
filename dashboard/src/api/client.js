@@ -56,7 +56,15 @@ export function createApi(fetchImpl = (...args) => fetch(...args), baseUrl = '/a
   const key = (id) => `/keys/${encodeURIComponent(id)}`
 
   return {
-    listKeys: () => request('/keys'),
+    // One page of key pairs, newest first: { keyPairs, nextBefore }. Pass nextBefore as before for the next page.
+    listKeys: ({ before, limit } = {}) => {
+      const query = new URLSearchParams()
+      if (limit) query.set('limit', String(limit))
+      if (before) query.set('before', before)
+      const text = query.toString()
+      return request(text ? `/keys?${text}` : '/keys')
+    },
+    getKey: (id) => request(key(id)),
     generateKey: (algorithm) => request('/keys/generate', { method: 'POST', body: { algorithm } }),
     // ML-KEM-1024 key exchange. The ciphertext is Base64; the answers carry the shared secret, which the caller
     // must not store or log.

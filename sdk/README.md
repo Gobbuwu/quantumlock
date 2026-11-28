@@ -58,7 +58,8 @@ try (QuantumLockClient quantumLock = QuantumLockClient.builder()
 | Method | API call | Returns |
 |---|---|---|
 | `generateKeyPair(Algorithm)` | `POST /api/v1/keys/generate` | `KeyPairInfo` (id, algorithm, status, public key, time) |
-| `listKeyPairs()` | `GET /api/v1/keys` | all key pairs of the account, newest first |
+| `listKeyPairs()` | `GET /api/v1/keys`, every page | all key pairs of the account, newest first (at most 10,000) |
+| `listKeyPairs(KeyPairQuery)` | `GET /api/v1/keys` | one `KeyPairPage`, newest first, with `nextBefore()` for the next page |
 | `getKeyPair(UUID)` | `GET /api/v1/keys/{id}` | one key pair |
 | `encapsulate(UUID)` | `POST /api/v1/keys/{id}/encapsulate` | `Encapsulation`: 1568-byte ciphertext and a `SharedSecret` |
 | `decapsulate(UUID, byte[])` | `POST /api/v1/keys/{id}/decapsulate` | `SharedSecret` |

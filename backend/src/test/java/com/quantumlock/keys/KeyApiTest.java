@@ -197,8 +197,8 @@ class KeyApiTest {
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
 
-        List<String> ids = JsonPath.read(body, "$[*].keyPairId");
-        List<String> createdAt = JsonPath.read(body, "$[*].createdAt");
+        List<String> ids = JsonPath.read(body, "$.keyPairs[*].keyPairId");
+        List<String> createdAt = JsonPath.read(body, "$.keyPairs[*].createdAt");
         assertTrue(ids.contains(mine.toString()));
         assertFalse(ids.contains(theirs.toString()), "another team's key must never be listed");
         assertFalse(body.toLowerCase().contains("private"));

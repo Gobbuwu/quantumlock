@@ -187,6 +187,16 @@ Done in KAN-32. Keep these true:
   `invalid_request`, which repeats nothing from the request.
 - Never add messages, signatures, shared secrets or key material to audit rows: the API returns every column.
 
+### Key pair list pages (KAN-45)
+
+Done in KAN-45. Keep these true:
+
+- The list is cut by keyset (time, then id), never by offset, and every query includes the caller's account id.
+  Another team's key pair as a cursor gets the same 400 as an id that does not exist, so it tells nothing.
+- `limit` and `before` are checked strictly (one spelling per value) and any bad value gets the same 400
+  `invalid_request`, which repeats nothing from the request.
+- The SDK's `listKeyPairs()` stops after 10,000 key pairs, so a broken or hostile API cannot keep it paging forever.
+
 ### SDK (task 5.1 and later)
 
 Done in task 5.1. Keep these true when the SDK grows:

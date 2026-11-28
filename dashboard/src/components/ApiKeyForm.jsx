@@ -30,7 +30,7 @@ export default function ApiKeyForm({ api, keyStore, onAccepted, notice }) {
     setProblem(null)
     keyStore.set(key, remember)
     try {
-      await api.listKeys()
+      await api.listKeys({ limit: 1 })
       setValue('')
       onAccepted()
     } catch (error) {
