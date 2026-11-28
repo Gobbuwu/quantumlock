@@ -245,7 +245,11 @@ test('encapsulate and decapsulate with an ML-KEM-1024 key pair through the real 
   expect(page.url()).not.toContain(secret)
   expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
   const results = await new AxeBuilder({ page }).analyze()
-  expect(results.violations.map((v) => v.id), 'axe on the key exchange forms').toEqual([])
+  // Each violation with its elements and axe's reason (for color-contrast: the two colours and the ratio).
+  const found = results.violations.flatMap((v) =>
+    v.nodes.map((n) => `${v.id}: ${n.target.join(' ')}: ${n.any[0]?.message ?? n.failureSummary}`),
+  )
+  expect(found, 'axe on the key exchange forms').toEqual([])
 })
 
 // KAN-38: no axe-core violations on any view, at desktop and phone width, in the dark and the light theme.
