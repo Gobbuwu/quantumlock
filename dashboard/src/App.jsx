@@ -3,9 +3,14 @@ import ApiKeyForm from './components/ApiKeyForm.jsx'
 import AuditPage from './components/AuditPage.jsx'
 import KeysPage from './components/KeysPage.jsx'
 import LatticeGlyph from './components/LatticeGlyph.jsx'
+import { withViewTransition } from './components/motion.js'
+import PointerEffects from './components/PointerEffects.jsx'
 
 // The logo mark: a fixed lattice glyph, the same picture as public/favicon.svg.
 const MARK_ID = '7f3a9c21-0000-4000-8000-5a5a5a5a5a5a'
+
+// The second lattice of the entrance scene: any fixed ID, chosen for its shape.
+const SCENE_ID = '2b9e4f10-0000-4000-8000-3c3c3c3c3c3c'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
@@ -20,10 +25,11 @@ export function parseView(hash) {
 function useView() {
   const [view, setView] = useState(() => parseView(window.location.hash))
   useEffect(() => {
-    const update = () => {
-      setView(parseView(window.location.hash))
-      window.scrollTo(0, 0)
-    }
+    const update = () =>
+      withViewTransition(() => {
+        setView(parseView(window.location.hash))
+        window.scrollTo(0, 0)
+      })
     window.addEventListener('hashchange', update)
     return () => window.removeEventListener('hashchange', update)
   }, [])
@@ -31,6 +37,11 @@ function useView() {
 }
 
 const TITLES = {
+  // The signed-out entrance (KAN-50). The heading's two lines are styled apart: a serif italic over the sans.
+  signIn: {
+    title: ['Post-quantum keys,', 'for your team.'],
+    lede: 'Connect with your team’s API key to generate, use, rotate and revoke ML-KEM and ML-DSA key pairs.',
+  },
   keys: {
     title: 'Key pairs',
     lede: 'Generate post-quantum key pairs for your team, agree on shared secrets, sign and verify, rotate and revoke. Private keys stay encrypted on the server and are never shown here.',
@@ -52,6 +63,7 @@ export default function App({ api, keyStore = null, mock = import.meta.env.VITE_
   const [notice, setNotice] = useState(null)
   const { view, keyPairId } = useView()
   const signedIn = !needsKey || hasKey
+  const page = TITLES[signedIn ? view : 'signIn']
 
   const forgetKey = useCallback(
     (message = null) => {
@@ -74,13 +86,15 @@ export default function App({ api, keyStore = null, mock = import.meta.env.VITE_
 
   return (
     <>
+      <PointerEffects />
       <a className="skip-link" href="#main" onClick={skipToContent}>
         Skip to content
       </a>
       <header className="topbar">
         <div className="wrap topbar-inner">
           <span className="brand" translate="no">
-            <LatticeGlyph id={MARK_ID} tone="mark" size={32} />
+            {/* Signed in, the mark takes the entrance lattice's transition name, so that lattice flies into it. */}
+            <LatticeGlyph id={MARK_ID} tone="mark" size={32} className={signedIn ? 'brand-mark' : undefined} />
             QuantumLock
           </span>
           {signedIn && (
@@ -101,10 +115,22 @@ export default function App({ api, keyStore = null, mock = import.meta.env.VITE_
         </div>
       </header>
       {/* The title is part of the main landmark, so every piece of content sits in a landmark (KAN-38, A2). */}
-      <main id="main" ref={mainRef} tabIndex={-1}>
+      <main id="main" ref={mainRef} tabIndex={-1} className={signedIn ? undefined : 'entrance'}>
+        {!signedIn && (
+          <div className="entrance-scene" aria-hidden="true">
+            <LatticeGlyph id={MARK_ID} tone="kem" size={640} className="entrance-lattice" />
+            <LatticeGlyph id={SCENE_ID} tone="dsa" size={520} className="entrance-lattice entrance-lattice-b" />
+          </div>
+        )}
         <div className="wrap page-title">
-          <h1>{TITLES[view].title}</h1>
-          <p className="lede">{TITLES[view].lede}</p>
+          {Array.isArray(page.title) ? (
+            <h1 className="display">
+              <span className="display-serif">{page.title[0]}</span> <span className="display-sans">{page.title[1]}</span>
+            </h1>
+          ) : (
+            <h1>{page.title}</h1>
+          )}
+          <p className="lede">{page.lede}</p>
           {mock && <p className="mock-notice">Mock mode: this page shows made-up keys and does not call the API.</p>}
         </div>
         <div className={!signedIn ? 'wrap page page-single' : view === 'audit' ? 'wrap page page-wide' : 'wrap page'}>
@@ -113,10 +139,12 @@ export default function App({ api, keyStore = null, mock = import.meta.env.VITE_
               api={api}
               keyStore={keyStore}
               notice={notice}
-              onAccepted={() => {
-                setNotice(null)
-                setHasKey(true)
-              }}
+              onAccepted={() =>
+                withViewTransition(() => {
+                  setNotice(null)
+                  setHasKey(true)
+                })
+              }
             />
           ) : view === 'audit' ? (
             <AuditPage api={api} keyPairId={keyPairId} onUnauthorized={needsKey ? keyRejected : undefined} />

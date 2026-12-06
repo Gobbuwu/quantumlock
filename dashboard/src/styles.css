@@ -6,9 +6,11 @@
   --ground: #121314;
   --surface: #1a1b1d;
   --raised: #202226;
-  --line: #2a2c30;
-  --line-soft: #222427;
-  --control: #3a3d42;
+  --line: #35383d; /* raised a step so panel edges survive a projector */
+  --line-soft: #2a2d31;
+  --control: #4b4f56;
+  --glass: rgb(26 27 29 / 0.72); /* --surface over the background glow */
+  --selection: #2f4466;
   --field: #6b6f76; /* text field edge: 3.4:1 on the panel (WCAG 1.4.11) */
 
   --ink: #ecedee;
@@ -29,6 +31,7 @@
   --focus: #6ea1f0;
 
   --sans: 'Schibsted Grotesk Variable', system-ui, sans-serif;
+  --serif: 'Instrument Serif', Georgia, serif;
   --mono: 'Martian Mono', ui-monospace, monospace;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
@@ -54,7 +57,31 @@ body {
 }
 
 ::selection {
-  background: #2f4466;
+  background: var(--selection);
+}
+
+/* Atmosphere: two soft glows in the algorithm colours and a film grain, behind every page. Fixed, so they stay put
+   while the page scrolls. The grain is a file (CSP img-src 'self'). */
+html,
+body {
+  overflow-x: clip;
+}
+body::before,
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+body::before {
+  background:
+    radial-gradient(48rem 34rem at 12% -8%, rgb(110 161 240 / 0.22), transparent 70%),
+    radial-gradient(44rem 32rem at 96% 108%, rgb(224 122 176 / 0.18), transparent 70%);
+}
+body::after {
+  background: url('/grain.svg');
+  opacity: 0.05;
 }
 
 :focus-visible {
@@ -124,11 +151,13 @@ main:focus {
 }
 
 h1 {
-  margin: 0 0 6px;
-  font-size: 1.75rem;
-  font-weight: 650;
-  line-height: 1.15;
-  letter-spacing: -0.02em;
+  margin: 0 0 8px;
+  font-family: var(--serif);
+  font-size: clamp(2.25rem, 1.6rem + 2vw, 3rem);
+  font-weight: 400;
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
 }
 
 .lede {
@@ -160,7 +189,9 @@ h1 {
 }
 
 .panel {
-  background: var(--surface);
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  backdrop-filter: blur(18px) saturate(1.2);
   border: 1px solid var(--line);
   border-radius: 12px;
 }
@@ -322,10 +353,12 @@ label {
   background: var(--primary);
   border: 0;
   border-radius: 8px;
-  transition: transform 90ms var(--ease), background-color 150ms var(--ease);
+  /* --mx and --my: the magnetic lean toward the pointer (PointerEffects.jsx), 0 without a mouse. */
+  transform: translate(var(--mx, 0px), var(--my, 0px));
+  transition: transform 240ms var(--ease-enter), background-color 150ms var(--ease);
 }
 .button-primary:active:not(:disabled) {
-  transform: scale(0.985);
+  transform: translate(var(--mx, 0px), var(--my, 0px)) scale(0.985);
 }
 .button-primary:disabled {
   cursor: progress;
@@ -1156,5 +1189,250 @@ table.keys {
   }
   .action-tabs .button-link {
     margin-left: 0;
+  }
+}
+
+/* Display title of the entrance: a serif italic line over the grotesk. */
+
+h1.display {
+  font-family: var(--sans);
+  font-size: clamp(2.75rem, 1.4rem + 5.2vw, 5.5rem);
+  font-weight: 600;
+  line-height: 0.98;
+  letter-spacing: -0.035em;
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+.display-serif,
+.display-sans {
+  display: block;
+}
+.display-serif {
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  color: var(--muted);
+}
+
+/* Entrance (signed out): a full-screen scene of two drifting lattices, the title and the key form over it. */
+
+.entrance {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-content: center;
+  min-height: calc(100svh - 65px);
+  padding-block: 32px 64px;
+  text-align: center;
+}
+.entrance .page-title {
+  padding-block: 0 36px;
+}
+.entrance .lede {
+  margin-inline: auto;
+  margin-top: 20px;
+  font-size: 1.0625rem;
+}
+.entrance .page-single {
+  grid-template-columns: minmax(0, 30rem);
+  justify-content: center;
+  padding-bottom: 0;
+  text-align: left;
+}
+
+.entrance-scene {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.entrance-lattice {
+  position: absolute;
+  top: 58%;
+  left: 50%;
+  width: min(640px, 92vw);
+  height: auto;
+  margin: calc(min(640px, 92vw) / -2) 0 0 calc(min(640px, 92vw) / -2);
+  opacity: 0.17;
+  animation: drift 26s ease-in-out infinite alternate;
+}
+.entrance-lattice .glyph-lines {
+  opacity: 0.5;
+}
+.entrance-lattice-b {
+  opacity: 0.13;
+  animation-duration: 34s;
+  animation-direction: alternate-reverse;
+}
+@keyframes drift {
+  from {
+    transform: translate(-14%, -6%) rotate(-8deg) scale(1.05);
+  }
+  to {
+    transform: translate(12%, 8%) rotate(10deg) scale(1.2);
+  }
+}
+
+/* Pills: every button and field ends round. */
+
+.button-primary,
+.button-secondary,
+.button-danger,
+.views a,
+.field input,
+.skip-link {
+  border-radius: 999px;
+}
+.button-primary {
+  padding-inline: 22px;
+}
+.button-secondary,
+.button-danger {
+  padding-inline: 16px;
+}
+.field input {
+  padding-inline: 18px;
+}
+
+/* The chosen key action reads as a place, like the current view, not as a second primary button. */
+.action-tab[aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--raised);
+  border-color: var(--muted);
+}
+
+/* Details toggle: one width for both labels, so its column does not move. */
+.cell-action .button-link {
+  min-width: 6.5em;
+  text-align: right;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .views a:hover:not([aria-current='page']) {
+    color: var(--ink);
+    background: var(--line-soft);
+  }
+  .button-danger:hover:not(:disabled) {
+    background: var(--problem-ink);
+  }
+}
+
+/* No blur where the browser cannot draw it: the panels fall back to the solid surface. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .panel {
+    background: var(--surface);
+  }
+}
+
+/* Secondary buttons: on hover a soft fill sweeps across the pill from the left. */
+.button-secondary {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.button-secondary::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--raised);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 320ms var(--ease-enter);
+}
+@media (hover: hover) and (pointer: fine) {
+  .button-secondary:hover:not(:disabled)::before {
+    transform: scaleX(1);
+  }
+}
+
+/* Lattice cursor ring (PointerEffects.jsx): trails the system cursor, grows over controls, takes a key row's
+   colour and steps aside over text fields. Only rendered for a fine pointer without reduced motion. */
+.cursor-ring {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 50;
+  width: 36px;
+  height: 36px;
+  margin: -18px 0 0 -18px;
+  pointer-events: none;
+  border: 1.5px solid var(--muted);
+  border-radius: 50%;
+  opacity: 0;
+  transform: translate(var(--x, -100px), var(--y, -100px)) scale(0.5);
+  transition:
+    transform 160ms var(--ease),
+    opacity 200ms var(--ease),
+    border-color 200ms var(--ease),
+    background-color 200ms var(--ease);
+}
+.cursor-ring.is-on {
+  opacity: 0.7;
+}
+.cursor-ring.is-active {
+  transform: translate(var(--x), var(--y)) scale(1.4);
+  background-color: rgb(236 237 238 / 0.06);
+}
+.cursor-ring.tone-kem {
+  border-color: var(--kem);
+}
+.cursor-ring.tone-dsa {
+  border-color: var(--dsa);
+}
+.cursor-ring.is-on:not(.is-active) {
+  transform: translate(var(--x), var(--y)) scale(1);
+}
+.cursor-ring.is-text {
+  opacity: 0;
+}
+
+/* Page transitions (KAN-50, motion.js): the old page sinks and fades, the new one rises in with its title a beat
+   later, the current-view pill glides and, after sign-in, the entrance lattice flies into the logo. */
+@media (prefers-reduced-motion: no-preference) {
+  main {
+    view-transition-name: page;
+  }
+  .page-title h1 {
+    view-transition-name: title;
+  }
+  .views a[aria-current='page'] {
+    view-transition-name: view-pill;
+  }
+  .entrance-lattice:not(.entrance-lattice-b),
+  .brand-mark {
+    view-transition-name: mark;
+  }
+  ::view-transition-old(page),
+  ::view-transition-old(title) {
+    animation: 200ms var(--ease) both page-out;
+  }
+  ::view-transition-new(page) {
+    animation: 420ms var(--ease-enter) 60ms both page-in;
+  }
+  ::view-transition-new(title) {
+    animation: 520ms var(--ease-enter) 140ms both page-in;
+  }
+  ::view-transition-group(view-pill) {
+    animation-duration: 340ms;
+    animation-timing-function: var(--ease-enter);
+  }
+  ::view-transition-group(mark) {
+    animation-duration: 700ms;
+    animation-timing-function: var(--ease-enter);
+  }
+}
+@keyframes page-out {
+  to {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
   }
 }

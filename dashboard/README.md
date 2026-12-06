@@ -52,10 +52,18 @@ Two views, switched in the top bar (the address shows which: `#keys` or `#audit`
   the filters (not only the rows on screen) as a CSV file, newest first, at most 5,000 entries per file. The file is
   built in the browser from the same audit log API; it can be cancelled while it runs.
 
+## Look and motion (KAN-50)
+
+Signed out, the page opens on a full-screen scene of two slowly drifting lattice glyphs. With a mouse or trackpad, a
+ring trails the cursor and the main buttons lean toward it; switching views and signing in animate with the browser's
+View Transitions API. Touch screens, keyboards, browsers without view transitions and the system setting for reduced
+motion get the same pages without these effects. Fonts and the grain texture are served from the dashboard itself,
+so the content security policy is unchanged.
+
 ## Test and build
 
 ```bash
-npm test          # Vitest, 142 tests: the API client, the key list and its pages, the key actions, the key exchange, the audit log and its CSV export
+npm test          # Vitest, 148 tests: the API client, the key list and its pages, the key actions, the key exchange, the audit log and its CSV export, the pointer effects and page transitions
 npm run build     # production files in dist/
 npm run preview   # serves dist/ on http://127.0.0.1:4173 with the content security policy
 ```
