@@ -308,3 +308,25 @@ test('"Skip to content" keeps the Audit log open and moves focus into the page (
   await page.keyboard.press('ArrowRight')
   await expect.poll(() => table.evaluate((el) => el.scrollLeft)).toBeGreaterThan(before)
 })
+
+test('the lock-on cursor dot stays on the pointer while the mouse button is held (KAN-51)', async ({ page }) => {
+  await page.goto('/')
+  const dot = page.locator('.lock-cursor .lock-dot')
+  const center = () =>
+    dot.evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      return [Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2)]
+    })
+
+  await page.mouse.move(600, 500)
+  await expect.poll(center).toEqual([600, 500])
+  await page.mouse.down()
+  // The pressed dot shrinks. Once the scale has settled it must still sit on the pointer, also after a drag.
+  // Checked once, not polled: a poll could pass on the first frame, before the scale moves the dot.
+  await expect(dot).toHaveCSS('scale', '0.5')
+  expect(await center()).toEqual([600, 500])
+  await page.mouse.move(700, 450)
+  await expect.poll(() => dot.evaluate((el) => el.closest('.lock-cursor').style.getPropertyValue('--x'))).toBe('700px')
+  expect(await center()).toEqual([700, 450])
+  await page.mouse.up()
+})

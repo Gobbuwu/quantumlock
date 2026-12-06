@@ -1421,7 +1421,8 @@ h1.display {
   height: 6px;
   background: var(--ink);
   border-radius: 50%;
-  transform: translate(var(--x, -50px), var(--y, -50px));
+  /* translate, not transform: the pressed scale then shrinks the dot in place instead of halving its offset. */
+  translate: var(--x, -50px) var(--y, -50px);
   transition: scale 90ms var(--ease); /* the dot itself follows the pointer at once */
 }
 .lock-cursor.is-locked .lock-dot {
