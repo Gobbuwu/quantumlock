@@ -255,6 +255,10 @@ Done in task 5.1. Keep these true when the SDK grows:
   shape stops the export with nothing downloaded. So no cell can start a spreadsheet formula (CSV injection). Keep
   that check if a column is added. One export reads at most 5,000 rows (50 requests), well under the rate limit.
   The file holds key IDs and API key IDs, never key material or an API key.
+- Done in KAN-50: the restyle keeps the policy as it was. Fonts (pinned `@fontsource` packages) and the grain
+  texture are files served by the dashboard. The cursor ring and the magnetic buttons set only CSS custom properties
+  from pointer coordinates through the CSSOM (`style.setProperty`), never a `style` attribute, and read no field
+  values. Page transitions snapshot the page only in the browser's memory; the key field is still masked then.
 
 ## Reporting a problem
 
