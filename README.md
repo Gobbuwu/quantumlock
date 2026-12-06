@@ -51,6 +51,11 @@ Then open http://127.0.0.1:4173 and paste the API key that setup gave you.
 Maven does not need to be installed. The Maven Wrapper in `backend/` downloads the right version on the first run:
 type `mvnw` on Windows or `./mvnw` on macOS and Linux wherever you would type `mvn`.
 
+The demo scripts and `run-tests.cmd` find JDK 21 by themselves. When you type `mvnw` yourself, it uses the Java in
+`JAVA_HOME`, or the one on the PATH when `JAVA_HOME` is not set. If `java -version` shows a version older than 21,
+point `JAVA_HOME` at your JDK 21 folder first, for example in PowerShell:
+`$env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\<jdk-21 folder>'`.
+
 > [!WARNING]
 > The Windows PostgreSQL installer can leave the database listening on every network interface. QuantumLock itself
 > listens on this computer only, but on a laptop that joins other networks, keep the database private too: set
@@ -108,6 +113,16 @@ Both listen on this computer only, and the dashboard is the production build wit
 `demo\remove.cmd` (or `demo/remove.sh`) deletes the database, its user and `backend/.env` again, after you type
 the database name. Every key pair stored in it is lost. It only removes a database that setup created: the settings
 file must name that database and user, so a database set up by hand (steps 1 to 3) is never touched.
+
+Stop the demo first (Ctrl+C in its window): the database cannot be removed while the backend is connected to it.
+
+To remove a database set up by hand, run this as the PostgreSQL admin user, then delete `backend/.env` yourself.
+Every key pair stored in it is lost. On Windows `psql` is in `C:\Program Files\PostgreSQL\<version>\bin` when it is
+not on the PATH.
+
+```bash
+psql -h localhost -U postgres -d postgres -c "DROP DATABASE quantumlock;" -c "DROP ROLE quantumlock;"
+```
 
 ### Options
 
@@ -313,6 +328,10 @@ the output to `test-result.txt`.
 
 Tests use an in-memory H2 database, so PostgreSQL does not need to be running. GitHub Actions runs the same build
 on Linux and macOS on every pull request and every push to main (`.github/workflows/backend-ci.yml`, started by `ci.yml`).
+
+The dashboard has its own tests: run `npm ci` and then `npm test` in `dashboard/` (see
+[dashboard/README.md](dashboard/README.md)). Stop the demo before `npm ci`: on Windows it cannot replace files that
+the running dashboard uses.
 
 The Java SDK in `sdk/` has its own tests and CI. See [sdk/README.md](sdk/README.md#tests).
 
