@@ -353,12 +353,10 @@ label {
   background: var(--primary);
   border: 0;
   border-radius: 8px;
-  /* --mx and --my: the magnetic lean toward the pointer (PointerEffects.jsx), 0 without a mouse. */
-  transform: translate(var(--mx, 0px), var(--my, 0px));
-  transition: transform 240ms var(--ease-enter), background-color 150ms var(--ease);
+  transition: transform 90ms var(--ease), background-color 150ms var(--ease);
 }
 .button-primary:active:not(:disabled) {
-  transform: translate(var(--mx, 0px), var(--my, 0px)) scale(0.985);
+  transform: scale(0.985);
 }
 .button-primary:disabled {
   cursor: progress;
@@ -1326,69 +1324,6 @@ h1.display {
   }
 }
 
-/* Secondary buttons: on hover a soft fill sweeps across the pill from the left. */
-.button-secondary {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-}
-.button-secondary::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--raised);
-  transform: scaleX(0);
-  transform-origin: left;
-  transition: transform 320ms var(--ease-enter);
-}
-@media (hover: hover) and (pointer: fine) {
-  .button-secondary:hover:not(:disabled)::before {
-    transform: scaleX(1);
-  }
-}
-
-/* Lattice cursor ring (PointerEffects.jsx): trails the system cursor, grows over controls, takes a key row's
-   colour and steps aside over text fields. Only rendered for a fine pointer without reduced motion. */
-.cursor-ring {
-  position: fixed;
-  top: 0;
-  left: 0;
-  z-index: 50;
-  width: 36px;
-  height: 36px;
-  margin: -18px 0 0 -18px;
-  pointer-events: none;
-  border: 1.5px solid var(--muted);
-  border-radius: 50%;
-  opacity: 0;
-  transform: translate(var(--x, -100px), var(--y, -100px)) scale(0.5);
-  transition:
-    transform 160ms var(--ease),
-    opacity 200ms var(--ease),
-    border-color 200ms var(--ease),
-    background-color 200ms var(--ease);
-}
-.cursor-ring.is-on {
-  opacity: 0.7;
-}
-.cursor-ring.is-active {
-  transform: translate(var(--x), var(--y)) scale(1.4);
-  background-color: rgb(236 237 238 / 0.06);
-}
-.cursor-ring.tone-kem {
-  border-color: var(--kem);
-}
-.cursor-ring.tone-dsa {
-  border-color: var(--dsa);
-}
-.cursor-ring.is-on:not(.is-active) {
-  transform: translate(var(--x), var(--y)) scale(1);
-}
-.cursor-ring.is-text {
-  opacity: 0;
-}
-
 /* Page transitions (KAN-50, motion.js): the old page sinks and fades, the new one rises in with its title a beat
    later, the current-view pill glides and, after sign-in, the entrance lattice flies into the logo. */
 @media (prefers-reduced-motion: no-preference) {
@@ -1435,4 +1370,136 @@ h1.display {
     opacity: 0;
     transform: translateY(22px);
   }
+}
+
+/* Lock-on cursor (KAN-51, PointerEffects.jsx). With a mouse the system cursor is replaced by a dot inside four
+   corner brackets; over a control the brackets jump out and lock onto its edges. Text fields keep the text cursor.
+   The brackets move by transform only: --l, --t, --w and --h are the box they frame. */
+.has-lock-cursor,
+.has-lock-cursor * {
+  cursor: none;
+}
+.has-lock-cursor :is(input, textarea) {
+  cursor: text;
+}
+
+.lock-cursor {
+  --pad: 0px;
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 160ms var(--ease);
+}
+.lock-cursor.is-on {
+  opacity: 1;
+}
+.lock-cursor.is-text {
+  opacity: 0;
+}
+/* Click: the brackets clamp in over the control and thicken, the dot shrinks; on release they spring open. */
+.lock-cursor.is-pressed {
+  --pad: 8px;
+}
+.lock-cursor.is-pressed .lock-corner {
+  border-color: var(--ink);
+  transition-duration: 90ms;
+}
+.lock-cursor.is-pressed .lock-dot {
+  scale: 0.5;
+}
+.lock-cursor.is-fired {
+  --pad: -5px;
+}
+
+.lock-dot {
+  position: absolute;
+  top: -3px;
+  left: -3px;
+  width: 6px;
+  height: 6px;
+  background: var(--ink);
+  border-radius: 50%;
+  /* translate, not transform: the pressed scale then shrinks the dot in place instead of halving its offset. */
+  translate: var(--x, -50px) var(--y, -50px);
+  transition: scale 90ms var(--ease); /* the dot itself follows the pointer at once */
+}
+.lock-cursor.is-locked .lock-dot {
+  opacity: 0.55;
+}
+
+.lock-corner {
+  --size: 8px;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--size);
+  height: var(--size);
+  border: 0 solid var(--ink);
+  transition: transform 150ms var(--ease-enter), border-color 150ms var(--ease);
+}
+.lock-cursor.is-locked .lock-corner {
+  --size: 10px;
+  transition-duration: 220ms;
+}
+.lock-tl {
+  border-width: 1.5px 0 0 1.5px;
+  transform: translate(calc(var(--l, -50px) + var(--pad)), calc(var(--t, -50px) + var(--pad)));
+}
+.lock-tr {
+  border-width: 1.5px 1.5px 0 0;
+  transform: translate(
+    calc(var(--l, -50px) + var(--w, 0px) - var(--size) - var(--pad)),
+    calc(var(--t, -50px) + var(--pad))
+  );
+}
+.lock-bl {
+  border-width: 0 0 1.5px 1.5px;
+  transform: translate(
+    calc(var(--l, -50px) + var(--pad)),
+    calc(var(--t, -50px) + var(--h, 0px) - var(--size) - var(--pad))
+  );
+}
+.lock-br {
+  border-width: 0 1.5px 1.5px 0;
+  transform: translate(
+    calc(var(--l, -50px) + var(--w, 0px) - var(--size) - var(--pad)),
+    calc(var(--t, -50px) + var(--h, 0px) - var(--size) - var(--pad))
+  );
+}
+.lock-cursor.tone-kem .lock-corner {
+  border-color: var(--kem);
+}
+.lock-cursor.tone-dsa .lock-corner {
+  border-color: var(--dsa);
+}
+
+/* Decrypting labels: while data-cipher is set, the real label turns transparent (it stays in the accessibility
+   tree) and the cipher text is drawn over it with empty alternative text, so screen readers never read it. */
+.button-primary,
+.button-secondary {
+  position: relative;
+}
+.is-decrypting {
+  color: transparent !important;
+}
+.is-decrypting::after {
+  content: attr(data-cipher); /* for browsers without alternative text, so the label never vanishes */
+  content: attr(data-cipher) / '';
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  letter-spacing: 0.02em;
+}
+.button-primary.is-decrypting::after {
+  color: var(--on-primary);
+}
+.button-secondary.is-decrypting::after {
+  color: var(--ink);
 }

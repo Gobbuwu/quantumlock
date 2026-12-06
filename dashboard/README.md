@@ -54,8 +54,10 @@ Two views, switched in the top bar (the address shows which: `#keys` or `#audit`
 
 ## Look and motion (KAN-50)
 
-Signed out, the page opens on a full-screen scene of two slowly drifting lattice glyphs. With a mouse or trackpad, a
-ring trails the cursor and the main buttons lean toward it; switching views and signing in animate with the browser's
+Signed out, the page opens on a full-screen scene of two slowly drifting lattice glyphs. With a mouse or trackpad, the
+cursor becomes a dot in four corner brackets (KAN-51) that lock onto the control under it, clamp on a click and take a
+key row's colour, and a button's label decrypts from cipher characters on hover; switching views and signing in
+animate with the browser's
 View Transitions API. Touch screens, keyboards, browsers without view transitions and the system setting for reduced
 motion get the same pages without these effects. Fonts and the grain texture are served from the dashboard itself,
 so the content security policy is unchanged.
@@ -63,7 +65,7 @@ so the content security policy is unchanged.
 ## Test and build
 
 ```bash
-npm test          # Vitest, 148 tests: the API client, the key list and its pages, the key actions, the key exchange, the audit log and its CSV export, the pointer effects and page transitions
+npm test          # Vitest, 154 tests: the API client, the key list and its pages, the key actions, the key exchange, the audit log and its CSV export, the lock-on cursor, the decrypting labels and page transitions
 npm run build     # production files in dist/
 npm run preview   # serves dist/ on http://127.0.0.1:4173 with the content security policy
 ```
