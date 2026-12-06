@@ -259,6 +259,9 @@ Done in task 5.1. Keep these true when the SDK grows:
   texture are files served by the dashboard. The cursor ring and the magnetic buttons set only CSS custom properties
   from pointer coordinates through the CSSOM (`style.setProperty`), never a `style` attribute, and read no field
   values. Page transitions snapshot the page only in the browser's memory; the key field is still masked then.
+- Done in KAN-51: the lock-on cursor replaces the KAN-50 ring and magnetic buttons under the same rules. The
+  decrypting label is drawn from a `data-cipher` attribute by CSS with empty alternative text, so the button's real
+  label stays in the page for screen readers and is never replaced. It only scrambles button labels, never a field.
 
 ## Reporting a problem
 
