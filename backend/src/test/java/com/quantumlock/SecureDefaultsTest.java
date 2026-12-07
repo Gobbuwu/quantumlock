@@ -60,6 +60,16 @@ class SecureDefaultsTest {
     }
 
     @Test
+    void tlsAllowsVersion13OnlyAndIsOffUntilAsked() throws IOException {
+        // KAN-59: turning TLS on must never bring an older protocol version with it.
+        String yml = applicationYml();
+
+        assertTrue(yml.contains("enabled-protocols: TLSv1.3"), "TLS 1.3 must be the only protocol version");
+        assertTrue(yml.contains("enabled: ${TLS_ENABLED:false}"), "TLS is switched on with TLS_ENABLED");
+        assertFalse(yml.contains("TLSv1.2") || yml.contains("TLSv1.1"), "no older TLS version may be listed");
+    }
+
+    @Test
     void onlyLocalHostNamesAreAllowedByDefault() throws IOException {
         assertTrue(applicationYml().contains("allowed-hosts: ${ALLOWED_HOSTS:localhost,127.0.0.1}"));
     }

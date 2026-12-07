@@ -2,6 +2,9 @@
 quantumlock:
   api-url: ${QUANTUMLOCK_API_URL:http://127.0.0.1:8080}
   api-key: ${QUANTUMLOCK_API_KEY:}
+  # Only for an API that runs over TLS with a certificate of its own (TLS_ENABLED on the server): the PEM file
+  # with that certificate. The API URL is then https://.
+  trusted-certificate: ${QUANTUMLOCK_TRUSTED_CERTIFICATE:}
 
 spring:
   main:

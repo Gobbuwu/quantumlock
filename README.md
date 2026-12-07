@@ -18,7 +18,7 @@ Then open http://127.0.0.1:4173 and paste the API key that setup gave you.
 
 - [Repository layout](#repository-layout)
 - [Prerequisites](#prerequisites)
-- [Run the demo](#run-the-demo) (setup, start, remove, options)
+- [Run the demo](#run-the-demo) (setup, start, remove, options, [TLS on this computer](#tls-on-this-computer-optional))
 - Set up by hand instead:
   - [1. Create the local database (once)](#1-create-the-local-database-once)
   - [2. Set the password and the master key (once)](#2-set-the-password-and-the-master-key-once)
@@ -133,6 +133,7 @@ Options, for example to keep a second demo next to your own setup:
 | Database name | `-DbName <name>` | `--db-name <name>` |
 | Settings file | `-EnvFile <path>` | `--env-file <path>` |
 | Print the API key instead of masking it | `-ShowKey` | `--show-key` |
+| Run over TLS (setup only, see [below](#tls-on-this-computer-optional)) | `-Tls` | `--tls` |
 
 The administrator connection can be changed with the usual `PGHOST`, `PGPORT`, `PGUSER` and `PGPASSWORD` variables.
 With PostgreSQL from Homebrew on a Mac (`brew install postgresql@16`), the administrator is your macOS user, not
@@ -141,6 +142,100 @@ With PostgreSQL from Homebrew on a Mac (`brew install postgresql@16`), the admin
 the Mac can open the database, so setting a password (SCRAM, the PostgreSQL default) is safer.
 GitHub Actions runs the scripts on Linux and macOS (with the bash 3.2 that comes with macOS) on every pull request
 that touches them (`.github/workflows/demo.yml`).
+
+### TLS on this computer (optional)
+
+By default the API and the dashboard speak plain HTTP, on this computer only. `demo/setup.sh --tls`
+(`demo\setup.cmd -Tls` on Windows) sets the demo up to speak HTTPS only instead (KAN-59). It is a choice made at
+setup: the default is unchanged, and an existing setup stays as it is.
+
+What setup adds with `--tls`:
+
+- The backend makes its own private key and certificate (`new-tls-certificate`). No certificate authority is
+  involved: the certificate is for `localhost`, `127.0.0.1` and `::1` only and cannot sign other certificates.
+- The two go into `backend/.env.tls-key.pem` and `backend/.env.tls-cert.pem`, readable by you only and never shown.
+  `backend/.env` gets `TLS_ENABLED=true` and the two paths. `demo/remove` deletes both files again.
+
+What start then does:
+
+- The backend and the dashboard answer over `https://` only, with TLS 1.3 only. Plain HTTP gets no answer.
+- The dashboard and the start script trust exactly that certificate when they talk to the backend, and no
+  certificate authority. A program that takes a port and poses as the backend gets nothing from them.
+- It prints `https://127.0.0.1:4173` and the certificate's SHA-256 fingerprint.
+
+Your browser has never seen this certificate, so it warns ("not private", "not secure"). Open the certificate the
+browser shows on that page, compare its SHA-256 fingerprint with the one start printed and continue only if they are
+the same. A browser that is let past the warning without that check still encrypts, but no longer proves who answers.
+
+Other clients are given the certificate file:
+
+```bash
+curl --cacert backend/.env.tls-cert.pem https://127.0.0.1:8080/api/v1/health
+```
+
+The Java SDK takes it as `trustedCertificate` (see [sdk/README.md](sdk/README.md#tls-with-the-backends-own-certificate)).
+Never share the private key file, and never commit either file (git ignores both).
+
+<details>
+<summary><b>More about TLS: checks, limits, adding the certificate to a browser, doing it by hand</b></summary>
+
+**Checked on every pull request** (Linux and macOS, `demo.yml` and `e2e.yml`): the demo scripts (bash and PowerShell)
+and the whole end-to-end test run a second time with TLS. A real browser, the SDK's sample app and curl each trust
+only the new certificate, and plain HTTP, TLS 1.2, a client that trusts the usual certificate authorities and a client
+that trusts another certificate from the same command all get nothing.
+
+**Unverified:** TLS mode has not been run on a real Windows computer yet. GitHub Actions runs the PowerShell scripts
+with PowerShell 7 on Linux and macOS only. Do a dry run before relying on it there.
+
+**Limits:**
+
+- The certificate proves which program answers, not more. Any program running as you can read the key file, as it
+  can read `backend/.env`.
+- The certificate is valid for 397 days. After that, make a new one (by hand as below, or `demo/remove` and
+  `demo/setup --tls`, which also empties the database).
+- It is for this computer only. Reaching the API from another computer needs more than TLS, see
+  [SECURITY.md](SECURITY.md#before-the-api-is-reachable-from-another-computer).
+- The API sends no `Strict-Transport-Security` header, on purpose: it would make the browser refuse plain
+  `http://localhost` on every port, also for other programs on this computer.
+
+**Adding the certificate to a browser's trusted certificates** removes the warning for good. These commands are
+from the vendors' documentation and have not been tried for this project (unverified). Chrome reads certificates
+that a user adds to the Windows "Trusted Root Certification Authorities" store of the current user, and macOS
+keychain certificates set to "Always Trust"
+([Chrome Root Store FAQ](https://chromium.googlesource.com/chromium/src/+/main/net/data/ssl/chrome_root_store/faq.md)).
+
+```
+certutil -user -addstore Root backend\.env.tls-cert.pem                    (Windows; undo: certutil -user -delstore Root "QuantumLock on this computer")
+security add-trusted-cert -r trustRoot -p ssl -k ~/Library/Keychains/login.keychain-db backend/.env.tls-cert.pem    (macOS; undo in Keychain Access)
+```
+
+Sources: [certutil](https://learn.microsoft.com/windows-server/administration/windows-commands/certutil),
+[security(1)](https://opensource.apple.com/source/Security/Security-57336.1.9/SecurityTool/security.1.auto.html).
+Remove the certificate from the store again when you remove the demo.
+
+**By hand** (macOS and Linux), for a backend set up with steps 1 to 3. Build the backend first (`./mvnw package` in
+`backend/`), then:
+
+```bash
+cd backend
+(umask 077 && java -jar target/quantumlock-backend-*.jar new-tls-certificate > tls.pem \
+  && sed -n '/BEGIN PRIVATE KEY/,/END PRIVATE KEY/p' tls.pem > .env.tls-key.pem \
+  && sed -n '/BEGIN CERTIFICATE/,/END CERTIFICATE/p' tls.pem > .env.tls-cert.pem && rm tls.pem)
+```
+
+Add these three lines to `backend/.env` (full paths; on Windows written with `/`, as in `D:/quantumlock/backend/...`)
+and restart the backend:
+
+```
+TLS_ENABLED=true
+TLS_CERTIFICATE=/full/path/to/backend/.env.tls-cert.pem
+TLS_PRIVATE_KEY=/full/path/to/backend/.env.tls-key.pem
+```
+
+For the dashboard, `vite.config.js` reads `QL_API_TARGET=https://127.0.0.1:8080`, `QL_API_CA` (the certificate
+file) and, to serve the dashboard itself over HTTPS, `QL_TLS_CERTIFICATE` and `QL_TLS_PRIVATE_KEY`.
+
+</details>
 
 To set things up by hand instead, follow steps 1 to 3.
 
@@ -324,6 +419,9 @@ Set any of them in `backend/.env` (or as an environment variable) and restart th
 | `API_KEYS_MAX_CREATED_PER_DAY` | `20` | API keys created for a team in any 24 hours, revoked or not (1 to 1000); creating one more gets 409 |
 | `KEY_PAIRS_MAX_PER_TEAM` | `1000` | Key pairs a team may have stored, whatever their state (1 to 1000000); generating or rotating at the cap gets 409 |
 | `AUDIT_RETENTION_DAYS` | `0` | `0` keeps audit entries for ever. `30` to `3650` deletes entries older than that many days, once an hour |
+| `TLS_ENABLED` | `false` | `true` makes the backend answer over HTTPS only (TLS 1.3 only). Needs the next two. See [TLS on this computer](#tls-on-this-computer-optional) |
+| `TLS_CERTIFICATE` | none | Path of the PEM file with the backend's certificate, the file clients are given to trust |
+| `TLS_PRIVATE_KEY` | none | Path of the PEM file with the certificate's private key. Secret, readable by you only |
 | `SERVER_ADDRESS` | `127.0.0.1` | Leave alone unless you know why you are changing it (see [SECURITY.md](SECURITY.md)) |
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1` | Leave alone unless you know why you are changing it (see [SECURITY.md](SECURITY.md)) |
 
@@ -404,6 +502,10 @@ The Java SDK in `sdk/` has its own tests and CI. See [sdk/README.md](sdk/README.
 - the audit log API: every field, newest first, paging that never repeats or skips a row (also while new rows
   arrive and when times are equal), the filters, the limits, other teams' rows and cursors and every bad
   parameter (`AuditLogApiTest`)
+- TLS on this computer: the certificate the backend makes (names, validity, not a certificate authority, its key),
+  the `new-tls-certificate` command, and the real web server with TLS on: a client that trusts the certificate gets
+  through over TLS 1.3, while plain HTTP, TLS 1.2 and clients that trust anything else do not (`LocalCertificateTest`,
+  `NewTlsCertificateCommandTest`, `TlsServerTest`)
 
 </details>
 
@@ -417,7 +519,11 @@ cd dashboard && npm ci && npx playwright install chromium && cd ..
 PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=<postgres password> ./e2e/run.sh
 ```
 
-GitHub Actions runs it on Linux and macOS on every pull request that touches the backend, dashboard, database or SDK
+`./e2e/run.sh --tls` runs the same test with [TLS on this computer](#tls-on-this-computer-optional): the backend makes
+its own certificate, the browser, the SDK and curl each trust only that certificate, and plain HTTP, TLS 1.2 and
+clients without the certificate must get nothing.
+
+GitHub Actions runs both on Linux and macOS on every pull request that touches the backend, dashboard, database or SDK
 (`.github/workflows/e2e.yml`).
 
 <details>

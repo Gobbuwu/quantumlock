@@ -7,6 +7,7 @@ import java.net.URISyntaxException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -45,6 +46,9 @@ import tools.jackson.databind.json.JsonMapper;
  * {@link #toString()}, in an exception message or in a log (this client does not log at all).</li>
  * <li>Plain {@code http://} is refused unless the API runs on this computer (localhost, 127.0.0.1 or ::1).
  * Anywhere else the key and the shared secrets must travel over {@code https://}.</li>
+ * <li>With {@link Builder#trustedCertificate(Path)} the client accepts only a server that proves it holds that
+ * very certificate's key, for an API that runs over TLS with a certificate of its own (TLS_ENABLED on the
+ * server). No certificate authority is trusted then, and the server's name is still checked.</li>
  * <li>Redirects are never followed, so the key is never sent to a server other than the one configured.</li>
  * <li>Every call has a connect timeout and a total timeout. Responses over 16 MiB are refused.</li>
  * <li>Responses are checked strictly: every field must be present, ids must match the request, a shared
@@ -82,11 +86,18 @@ public final class QuantumLockClient implements AutoCloseable {
         this.baseUrl = checkedBaseUrl(builder.apiUrl);
         this.apiKey = checkedApiKey(builder.apiKey);
         this.requestTimeout = positive(builder.requestTimeout, "requestTimeout");
-        this.http = HttpClient.newBuilder()
+        HttpClient.Builder http = HttpClient.newBuilder()
                 .connectTimeout(positive(builder.connectTimeout, "connectTimeout"))
                 .followRedirects(HttpClient.Redirect.NEVER)
-                .version(HttpClient.Version.HTTP_1_1)
-                .build();
+                .version(HttpClient.Version.HTTP_1_1);
+        if (builder.trustedCertificate != null) {
+            if (!baseUrl.startsWith("https://")) {
+                throw new IllegalArgumentException(
+                        "A trusted certificate is for an https:// API URL: over http:// nothing would check it");
+            }
+            http.sslContext(TrustedCertificate.onlyTrusting(builder.trustedCertificate));
+        }
+        this.http = http.build();
         this.json = JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
     }
 
@@ -603,6 +614,7 @@ public final class QuantumLockClient implements AutoCloseable {
         private String apiKey;
         private Duration connectTimeout = DEFAULT_CONNECT_TIMEOUT;
         private Duration requestTimeout = DEFAULT_REQUEST_TIMEOUT;
+        private Path trustedCertificate;
 
         private Builder() {
         }
@@ -628,6 +640,18 @@ public final class QuantumLockClient implements AutoCloseable {
         /** How long a whole call may take, until the response starts arriving. Default 30 seconds. */
         public Builder requestTimeout(Duration requestTimeout) {
             this.requestTimeout = requestTimeout;
+            return this;
+        }
+
+        /**
+         * The certificate of the API, as a PEM file: for an API that runs over TLS with a certificate no
+         * certificate authority signed (QuantumLock's {@code new-tls-certificate}, or {@code demo/setup --tls}).
+         * The client then accepts only a server that holds this certificate's key, and no other certificate at
+         * all, also none a certificate authority signed. The API URL must be {@code https://}. Leave it unset
+         * for an API with an ordinary certificate. The file is read once, by {@link #build()}.
+         */
+        public Builder trustedCertificate(Path pemFile) {
+            this.trustedCertificate = pemFile;
             return this;
         }
 

@@ -40,7 +40,30 @@ try (Encapsulation sent = quantumLock.encapsulate(keyPair.keyPairId());
 ```
 
 The application refuses to start when the URL or key is missing or invalid. Optional settings:
-`quantumlock.connect-timeout` (default 5s) and `quantumlock.request-timeout` (default 30s).
+`quantumlock.connect-timeout` (default 5s), `quantumlock.request-timeout` (default 30s) and
+`quantumlock.trusted-certificate` (see below).
+
+### TLS with the backend's own certificate
+
+A backend set up with TLS on this computer (`demo/setup --tls`, see the main README) has a certificate that no
+certificate authority signed. Give the client that certificate file and use `https://`:
+
+```yaml
+quantumlock:
+  api-url: https://127.0.0.1:8080
+  api-key: ${QUANTUMLOCK_API_KEY}
+  trusted-certificate: /full/path/to/backend/.env.tls-cert.pem
+```
+
+```java
+QuantumLockClient.builder().apiUrl("https://127.0.0.1:8080").apiKey(apiKey)
+        .trustedCertificate(Path.of("/full/path/to/backend/.env.tls-cert.pem")).build();
+```
+
+The client then talks only to a server that proves it holds that certificate's key. It trusts no certificate
+authority for this, still checks the server's name, and sends nothing, not even the API key, to any other server.
+It refuses the setting with an `http://` URL, a file it cannot read, a file without a certificate and a file that
+holds a private key. Leave the setting out for a backend with an ordinary certificate.
 
 ## Plain Java
 
@@ -135,6 +158,8 @@ A wrong setting (bad URL, bad key format, zero timeout) throws `IllegalArgumentE
   exception message or in a log: the client does not log at all, and error messages never repeat a refused value.
 - Plain `http://` is refused unless the API runs on the same computer (`localhost`, `127.0.0.1` or `::1`).
   Anywhere else the key and the shared secrets must travel over `https://`.
+- With `trustedCertificate` the client accepts exactly the server that holds that certificate's key, and no
+  certificate authority (KAN-59). Error messages never repeat the file's path or content.
 - Redirects are never followed, so the key cannot be sent on to another server.
 - Every call has a connect timeout and a total timeout. Response bodies over 16 MiB are refused.
 - Responses are checked strictly. A shared secret must be 32 bytes, a ciphertext 1568 bytes, a signature 3309 bytes
@@ -162,6 +187,9 @@ It prints the two new key pairs' ids, `Shared secrets match: true` and
 `Signature valid: true. Changed message accepted: false`, and exits with 0. It exits with 1 if a call fails, the
 secrets differ, the signature is not valid or the changed message is accepted. On Windows, set the two variables with `set NAME=value` first.
 
+For a backend set up with TLS on this computer, use `QUANTUMLOCK_API_URL=https://127.0.0.1:8080` and add
+`QUANTUMLOCK_TRUSTED_CERTIFICATE=<full path of backend/.env.tls-cert.pem>`.
+
 ## Tests
 
 ```bash
@@ -169,7 +197,7 @@ cd sdk
 ./mvnw verify                                  # Windows: mvnw verify
 ```
 
-187 tests, no backend or database needed:
+211 tests (198 in the client, 9 in the starter, 4 in the sample app), no backend or database needed:
 
 - `QuantumLockClientTest`: every call against a stand-in API on 127.0.0.1. What is sent (method, path, header,
   body), every error code and the wait after a 429, rotation and revocation answers, redirects not followed, wrong lengths, other ids, malformed or oversized bodies,
@@ -181,6 +209,9 @@ cd sdk
 - `RotationSettingsClientTest`: the grace period settings read, and answers that cannot be a server's settings
   refused (KAN-49)
 - `ClientSettingsTest`: which URLs and keys are accepted, and that a refused value is never repeated
+- `TrustedCertificateTest`: stand-in HTTPS servers with certificates no authority signed. The client reaches the
+  server whose certificate it was given, and sends nothing to a server with another certificate or another name, or
+  when the setting is missing. Files that are missing, hold no certificate or hold a private key are refused (KAN-59)
 - `SharedSecretTest`: copies, wiping, constant-time comparison
 - `QuantumLockAutoConfigurationTest`: the Spring setup, missing or wrong settings, your own client bean
 - `SampleApplicationTest`: the whole sample app, including a mismatch, an accepted changed message and a refused key
@@ -190,7 +221,8 @@ GitHub Actions runs them on Linux and macOS on every change to `sdk/` (`.github/
 The end-to-end test (`e2e/run.sh`, KAN-25) also runs the sample app against a real backend and PostgreSQL on every
 pull request, checks that both shared secrets match, that the signature is valid and a changed message is refused,
 that a wrong key is refused with 401 and that the key never appears in the output, and then checks the key pairs and
-their audit rows in the database.
+their audit rows in the database. `e2e/run.sh --tls` does the same over TLS with the backend's own certificate, and
+checks that the sample app without that certificate refuses to talk to the backend.
 
 ## Not included yet
 

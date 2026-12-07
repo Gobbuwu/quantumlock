@@ -1,5 +1,7 @@
 # Demo scripts (KAN-26): demo/ci-test.sh runs setup, start, real requests through the dashboard, Ctrl+C and remove,
 # once with the bash scripts and once with the PowerShell scripts, on an empty PostgreSQL 16, on Linux and macOS.
+# Each also runs with TLS on this computer (KAN-59): setup --tls, then everything over https:// with only the new
+# certificate trusted.
 name: Demo scripts
 
 on:
@@ -22,6 +24,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         scripts: [sh, ps1]
+        mode: [http, tls]
     steps:
       # Actions are pinned to an exact commit so a changed tag cannot change what runs here.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -57,5 +60,5 @@ jobs:
           psql --version
           pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
 
-      - name: Demo scripts (${{ matrix.scripts }})
-        run: ./demo/ci-test.sh "${{ matrix.scripts }}"
+      - name: Demo scripts (${{ matrix.scripts }}, ${{ matrix.mode }})
+        run: ./demo/ci-test.sh "${{ matrix.scripts }}" "${{ matrix.mode }}"
