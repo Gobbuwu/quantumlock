@@ -71,22 +71,28 @@ export default function KeysPage({ api, onUnauthorized }) {
     }
   }
 
-  /** After a rotation or revocation: update those rows in place, so the pages already loaded and the open row stay. */
+  /**
+   * After a rotation or revocation: update those rows in place, so the pages already loaded and the open row stay.
+   * A rotation's replacement and the old key pair's new state are put on screen together, so the list never shows
+   * the replacement next to an old key pair that still reads as active.
+   */
   async function changed({ id, replacement, updated }) {
-    const put = (key) => setKeys((current) => current.map((k) => (k.keyPairId === key.keyPairId ? key : k)))
-    if (replacement) {
-      setKeys((current) => [replacement, ...current.filter((k) => k.keyPairId !== replacement.keyPairId)])
-      setFreshId(replacement.keyPairId)
+    let old = updated
+    let reload = false
+    if (!old) {
+      try {
+        old = await api.getKey(id)
+      } catch (error) {
+        if (failed(error)) return
+        reload = true
+      }
     }
-    if (updated) {
-      put(updated)
-      return
-    }
-    try {
-      put(await api.getKey(id))
-    } catch (error) {
-      if (!failed(error)) load()
-    }
+    setKeys((current) => {
+      const rows = old ? current.map((k) => (k.keyPairId === old.keyPairId ? old : k)) : current
+      return replacement ? [replacement, ...rows.filter((k) => k.keyPairId !== replacement.keyPairId)] : rows
+    })
+    if (replacement) setFreshId(replacement.keyPairId)
+    if (reload) load()
   }
 
   return (

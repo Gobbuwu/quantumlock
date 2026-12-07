@@ -51,6 +51,12 @@ describe('pages of the key pair list', () => {
     await user.click(screen.getByRole('button', { name: 'Load more' }))
     await waitFor(() => expect(keyRows()).toHaveLength(30))
     const list = vi.spyOn(api, 'listKeys')
+    // The old key pair's new state arrives late: the replacement must not be shown before it.
+    const getKey = api.getKey.bind(api)
+    vi.spyOn(api, 'getKey').mockImplementation(async (id) => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      return getKey(id)
+    })
 
     const oldest = KEYS[0].keyPairId
     await user.click(screen.getByRole('button', { name: `Show details of ${oldest.slice(0, 8)}` }))
