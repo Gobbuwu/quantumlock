@@ -83,11 +83,9 @@ done
 echo "Tables and demo data loaded."
 
 step "Write $ENV_FILE"
-mkdir -p "$(dirname "$ENV_FILE")"
-# Created empty with mode 600 from the start and never over an existing file (set -C), then filled (KAN-37).
-( umask 077 && set -C && : >"$ENV_FILE" ) || fail "Could not create $ENV_FILE."
-WROTE_ENV=true
-cat >>"$ENV_FILE" <<ENV
+# Written in one step, already restricted to this user, and never to anything that is at the path (KAN-37, KAN-56).
+ENV_STATUS=0
+write_secret_file "$ENV_FILE" <<ENV || ENV_STATUS=$?
 # Written by demo/setup.sh on $(date -u +%Y-%m-%d). Local secrets: never commit or share this file.
 # MASTER_KEY encrypts every stored private key. Keep a copy somewhere safe: without it they cannot be used.
 DB_URL=jdbc:postgresql://$PGHOST:$PGPORT/$DB_NAME
@@ -96,6 +94,11 @@ DB_PASSWORD=$DB_PASSWORD
 MASTER_KEY=$MASTER_KEY
 DB_REQUIRE_AUTH=$PGREQUIREAUTH
 ENV
+case "$ENV_STATUS" in
+  0) WROTE_ENV=true ;;
+  1) fail "$ENV_FILE appeared while setup was running. Setup never overwrites it and wrote nothing to it." ;;
+  *) fail "Could not create $ENV_FILE. Its folder must be writable and on a disk that supports hard links." ;;
+esac
 echo "Written, readable by you only."
 
 step "Build the backend and issue the first API key"

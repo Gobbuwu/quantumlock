@@ -94,6 +94,28 @@ SQL
 )" ]
 }
 
+# write_secret_file PATH: writes standard input to a new file that only the current user can read (KAN-37, KAN-56).
+# The text goes into a private temporary file next to PATH (mode 600 from the start) and is then hard-linked into
+# place. Linking fails when anything is at PATH, a file, a pipe or a link, so secrets never reach something another
+# account put there and an existing file is never overwritten. Returns 1 when PATH is taken and 2 when the folder
+# cannot be written or cannot hold hard links, each time with nothing written to PATH.
+write_secret_file() {
+  local path="$1" tmp status=0
+  mkdir -p "$(dirname "$path")" || return 2
+  tmp="$(umask 077 && mktemp "$path.XXXXXX")" || return 2
+  cat >"$tmp" || status=2
+  if [ "$status" -eq 0 ] && ! ln -n "$tmp" "$path" 2>/dev/null; then
+    if [ -e "$path" ] || [ -L "$path" ]; then status=1; else status=2; fi
+  fi
+  # A folder at PATH would have taken the link inside it: only the very file just written counts.
+  if [ "$status" -eq 0 ] && { [ -L "$path" ] || [ ! -f "$path" ] || [ ! "$path" -ef "$tmp" ]; }; then
+    rm -f "$path/$(basename "$tmp")" 2>/dev/null || true
+    status=1
+  fi
+  rm -f "$tmp"
+  return "$status"
+}
+
 # Setup hands the new API key over without printing it (KAN-34): it shows a masked form, and the person presses C to
 # copy the key or S to show it. The key reaches a clipboard tool through standard input only, never as a command
 # argument, and is never written to a file or a log.

@@ -128,6 +128,45 @@ else
 fi
 unset QL_KEY
 
+log "A secret file is never written into something that is already at its path (KAN-56)"
+# Another account with write access to the folder could put a pipe or a link where the settings file will go, after
+# setup has checked that the path is free. The text here is a stand-in, not a secret.
+case "$FLAVOR" in
+  sh) WRITE_SECRET=(bash -c 'source "$QL_ROOT/demo/common.sh"; printf "%s\n" "$QL_TEXT" | write_secret_file "$QL_PATH"') ;;
+  ps1) WRITE_SECRET=(pwsh -NoProfile -Command '. (Join-Path $env:QL_ROOT "demo/common.ps1"); New-SecretFile $env:QL_PATH "$env:QL_TEXT`n"') ;;
+esac
+export QL_TEXT="DB_PASSWORD=stand-in-$(openssl rand -hex 8)" QL_PATH="$WORK/secret/.env"
+mkdir "$WORK/secret" "$WORK/elsewhere"
+must_refuse() { # what is at the path
+  if "${WRITE_SECRET[@]}" >"$WORK/secret.out" 2>&1; then fail "a secret file was written although $1 was at its path"; fi
+  ! grep -rqF -- "$QL_TEXT" "$WORK/elsewhere" || fail "$1 at the path received the text"
+  [ "$(ls -A "$WORK/secret")" = .env ] || { ls -lA "$WORK/secret"; fail "a refused write left a file behind"; }
+}
+# A pipe that this test holds open, so a writer would not wait and its text would stay readable here.
+mkfifo "$QL_PATH"
+exec 3<>"$QL_PATH"
+must_refuse "a pipe"
+if IFS= read -r -t 1 -u 3 GOT; then fail "a pipe at the path received the text"; fi
+exec 3<&-
+rm -f "$QL_PATH"
+# A link to a file that does not exist yet, to a file that does, and to a folder.
+ln -s "$WORK/elsewhere/new" "$QL_PATH"; must_refuse "a link to a new file"; rm -f "$QL_PATH"
+: >"$WORK/elsewhere/old"
+ln -s "$WORK/elsewhere/old" "$QL_PATH"; must_refuse "a link to a file"; rm -f "$QL_PATH"
+ln -s "$WORK/elsewhere" "$QL_PATH"; must_refuse "a link to a folder"; rm -f "$QL_PATH"
+[ "$(ls -A "$WORK/elsewhere")" = old ] || { ls -lA "$WORK/elsewhere"; fail "a file appeared behind a link"; }
+# A file that is already there stays as it is.
+echo keep >"$QL_PATH"; must_refuse "a file"
+[ "$(cat "$QL_PATH")" = keep ] || fail "an existing file was changed"
+rm -f "$QL_PATH"
+# A free path gets the text, readable by this user only, and nothing else is left in the folder.
+"${WRITE_SECRET[@]}" >"$WORK/secret.out" 2>&1 || { cat "$WORK/secret.out"; fail "writing a secret file to a free path failed"; }
+[ "$(cat "$QL_PATH")" = "$QL_TEXT" ] || fail "the secret file does not hold the text"
+[ "$(file_mode "$QL_PATH")" = 600 ] || fail "the secret file is readable by others"
+[ "$(ls -A "$WORK/secret")" = .env ] || { ls -lA "$WORK/secret"; fail "writing a secret file left another file behind"; }
+unset QL_TEXT QL_PATH
+echo "A pipe, three kinds of link and an existing file were refused with nothing written, a free path got mode 600."
+
 log "Setup"
 "${SETUP[@]}" >"$WORK/setup.out" 2>&1 || { status=$?; cat "$WORK/setup.out"; fail "setup exited with $status"; }
 API_KEY="$(grep -Eo 'ql_test_[A-Za-z0-9_-]{43}' "$WORK/setup.out" | head -n 1 || true)"
