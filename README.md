@@ -45,7 +45,7 @@ Then open http://127.0.0.1:4173 and paste the API key that setup gave you.
 |---|---|---|
 | Git, to clone the repository (or download the ZIP from GitHub instead) | any | [git-scm.com](https://git-scm.com) |
 | JDK | 21 or later. GitHub Actions tests with 21, and the Windows demo also ran on JDK 25 (Nov 23, 2026) | [Temurin](https://adoptium.net) |
-| PostgreSQL, with the password of its administrator user `postgres` | tested with version 16 | |
+| PostgreSQL, with the password of its administrator user `postgres` | 16 or later (the demo scripts need psql 16), tested with 16 | |
 | Node.js, for the dashboard | 22 or later | [nodejs.org](https://nodejs.org) |
 
 Maven does not need to be installed. The Maven Wrapper in `backend/` downloads the right version on the first run:
@@ -199,8 +199,8 @@ cd backend
 
 Then open:
 
-- Health check: http://localhost:8080/api/v1/health should return `"status": "UP"`, `"database": "UP"` and `"cryptoProvider": "UP"`
-- API docs (Swagger UI): http://localhost:8080/swagger-ui.html, where you can try the [endpoints](#endpoints)
+- Health check: http://127.0.0.1:8080/api/v1/health should return `"status": "UP"`, `"database": "UP"` and `"cryptoProvider": "UP"`
+- API docs (Swagger UI): http://127.0.0.1:8080/swagger-ui.html, where you can try the [endpoints](#endpoints)
 
 ### First API key
 

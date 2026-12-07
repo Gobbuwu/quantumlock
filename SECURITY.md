@@ -40,6 +40,9 @@ own computer only (no TLS yet). That is the default and it is enforced by the se
 | One API key creates API keys without end | A team can have at most `API_KEYS_MAX_ACTIVE` keys that are not revoked (default 10, 1 to 1000). Creating one more gets 409 `api_key_limit_reached` and creates nothing. The count and the insert run with the team's account row locked, so requests at the same moment cannot both pass. Only the `issue-api-key` command skips the cap (KAN-46) | `ApiKeyService`, `ApiKeySettings` |
 | The API key shows on screen, in a screenshot or in a saved log | Demo setup shows a new key masked (`ql_test_...` and the last four characters) and prints it in full only when the person presses S or passes `--show-key`. C copies it: on Windows the copy is marked so it stays out of clipboard history and is not synced to other devices, and Enter clears the clipboard if it still holds the key. The key reaches a clipboard tool through standard input only, never a command line or a file. Without a terminal, setup stops before it changes anything. The dashboard's key field stays masked unless Show is pressed, hides again when the form is sent and is not a password field, so browsers do not offer to save the key | `demo/common.ps1`, `demo/common.sh`, `ApiKeyForm` |
 | Another account on the computer reads the demo's secrets | Setup creates `backend/.env` already restricted to the current user (mode 600, or on Windows an ACL for the current user only with nothing inherited), as part of creating it, and never over an existing file. Database passwords reach psql through its environment (`\getenv`), never its command line, where other users could see them in the process list | `demo/common.ps1`, `demo/setup.sh`, `e2e/run.sh` |
+| A program that takes the PostgreSQL port while the server is stopped asks for the database password | The backend's database driver (`requireAuth`) and the scripts' psql (`PGREQUIREAUTH`, so psql 16 or later is required) refuse cleartext password and MD5 authentication before sending anything. The real server's SCRAM-SHA-256 never reveals the password. A `requireAuth` written into `DB_URL` would replace this setting, so never put one there (KAN-53) | `DatabaseAuthConfig`, `demo/common.sh`, `demo/common.ps1`, `e2e/run.sh` |
+| A program takes the backend or dashboard port while the demo builds, and poses as it | The start scripts refuse a port that is already in use. After that they trust the address only once the backend or the dashboard has written in its own log that it listens on that port, which it cannot do if the port was taken (KAN-53) | `demo/start.sh`, `demo/start.ps1` |
+| A browser reaches another program through the IPv6 loopback address | Links and start messages use `127.0.0.1`, the address QuantumLock listens on, and not `localhost`, which a browser may try as `::1` first (KAN-53) | `README.md`, `dashboard/README.md`, demo scripts |
 | Secrets or keys committed by accident | `.env` files and key files (`*.pem`, `*.key`, `*.p12`, `*.jks`) are ignored by git | `.gitignore` |
 
 ## How it is checked
@@ -65,6 +68,8 @@ own computer only (no TLS yet). That is the default and it is enforced by the se
   the memory cap and exactly 100 allowed out of 800 calls from 8 threads. `RateLimitTest` checks the limits through
   the API: 429 with `Retry-After`, no work done for a refused request, a blocked address that still accepts a valid key, cross-site requests refused without counting,
   forwarding headers ignored and the health check never limited.
+- `DatabaseAuthConfigTest` points the real PostgreSQL driver at a fake server that asks for a cleartext password:
+  without the setting the driver sends the password, with it the driver sends nothing.
 - `SecureDefaultsTest` fails the build if someone gives `DB_PASSWORD` a default, opens the listen address
   or switches error details back on.
 - `PostQuantumMisuseTest` feeds Bouncy Castle tampered ciphertexts, malformed and swapped keys, corrupted
@@ -96,6 +101,10 @@ Nothing here makes the application impossible to attack. These gaps are known an
   version needs an admin permission for key management, and audit rows for creating and revoking keys.
 - Anyone who can run the backend on the computer can issue a key with `issue-api-key`. That person can also
   read the database and `.env`, so this gives them nothing new.
+- **Nothing proves which program holds a port.** Without TLS, a program of another account on the same computer that
+  holds port 8080 while the backend is stopped receives the API key of anyone who sends one there, from the SDK, curl
+  or Swagger UI, and can answer with made-up results. The start scripts and the database setting above cover the
+  demo's own start; TLS is what closes this for good.
 - **No TLS.** Traffic is plain HTTP, which is acceptable only because it never leaves the computer.
   Encapsulate and decapsulate return the shared secret in the response, so TLS is required before the API
   leaves the computer.

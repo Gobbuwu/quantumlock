@@ -106,7 +106,8 @@ function Find-Psql {
     if (-not $path) { Fail 'psql was not found. Install PostgreSQL (https://www.postgresql.org/download/) and try again.' }
     $version = (Invoke-Native { & $path --version }) -join ''
     $match = [regex]::Match($version, '(\d+)')
-    if (-not $match.Success -or [int]$match.Groups[1].Value -lt 15) { Fail "psql 15 or later is needed, found $version." }
+    # psql 16 is the first that can refuse a cleartext password request (PGREQUIREAUTH in Connect-Admin).
+    if (-not $match.Success -or [int]$match.Groups[1].Value -lt 16) { Fail "psql 16 or later is needed, found $version." }
     return $path
 }
 
@@ -150,6 +151,9 @@ function Connect-Admin([string]$Psql) {
     if (-not $env:PGPORT) { Set-TempEnv 'PGPORT' '5432' }
     if (-not $env:PGUSER) { Set-TempEnv 'PGUSER' 'postgres' }
     if ($env:PGDATABASE) { Set-TempEnv 'PGDATABASE' '' }
+    # Any program can take the PostgreSQL port while the server is stopped. Never send it a password in cleartext or as
+    # MD5, which it could read or crack: the real server uses SCRAM-SHA-256 (KAN-53).
+    Set-TempEnv 'PGREQUIREAUTH' '!password,!md5'
     Invoke-Native { & $Psql -X -w -tA -d postgres -c 'SELECT 1' 2>&1 | Out-Null }
     if ($LASTEXITCODE -ne 0) {
         if (-not $env:PGPASSWORD -and -not [Console]::IsInputRedirected) {

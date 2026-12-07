@@ -63,10 +63,14 @@ connect_admin() {
   need psql "Install the PostgreSQL client (psql) and try again, or add its bin folder to PATH."
   local major
   major="$(psql --version | grep -Eo '[0-9]+' | head -n 1)"
-  [ "$major" -ge 15 ] || fail "psql 15 or later is needed, found $(psql --version)."
+  # psql 16 is the first that can refuse a cleartext password request (PGREQUIREAUTH below).
+  [ "$major" -ge 16 ] || fail "psql 16 or later is needed, found $(psql --version)."
   export PGHOST="${PGHOST:-localhost}" PGPORT="${PGPORT:-5432}" PGUSER="${PGUSER:-postgres}"
   case "$PGHOST" in /*) fail "Set PGHOST to a host name such as localhost, not a socket folder: the backend connects over TCP." ;; esac
   unset PGDATABASE
+  # Any program can take the PostgreSQL port while the server is stopped. Never send it a password in cleartext or as
+  # MD5, which it could read or crack: the real server uses SCRAM-SHA-256 (KAN-53).
+  export PGREQUIREAUTH='!password,!md5'
   if ! psql -X -w -tA -d postgres -c 'SELECT 1' >/dev/null 2>&1; then
     if [ -z "${PGPASSWORD:-}" ] && [ -t 0 ]; then
       read -rs -p "Password of the PostgreSQL user $PGUSER (not shown): " PGPASSWORD

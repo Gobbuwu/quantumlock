@@ -25,6 +25,8 @@ chmod 700 "$WORK"
 BACKEND_PID=""
 DASHBOARD_PID=""
 CREATED_DB=false
+# Never send a password in cleartext or as MD5 to whatever answers on the database port (KAN-53). Needs psql 16.
+export PGREQUIREAUTH='!password,!md5'
 
 log() { printf '\n== %s\n' "$*"; }
 mask() { if [ "${GITHUB_ACTIONS:-}" = "true" ]; then echo "::add-mask::$1"; fi; }
