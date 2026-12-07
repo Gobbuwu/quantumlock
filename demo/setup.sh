@@ -13,7 +13,7 @@
 # The API key is shown masked, with keys to copy or show it, so it does not appear on screen unless you ask. Without
 # a terminal setup stops before it changes anything. --show-key prints the key instead, for scripts: keep that output
 # private.
-# PostgreSQL administrator: PGHOST, PGPORT, PGUSER (defaults localhost, 5432, postgres) and PGPASSWORD,
+# PostgreSQL administrator: PGHOST, PGPORT, PGUSER (defaults 127.0.0.1, 5432, postgres) and PGPASSWORD,
 # which is asked for when it is not set.
 
 set -euo pipefail
@@ -83,18 +83,22 @@ done
 echo "Tables and demo data loaded."
 
 step "Write $ENV_FILE"
-mkdir -p "$(dirname "$ENV_FILE")"
-# Created empty with mode 600 from the start and never over an existing file (set -C), then filled (KAN-37).
-( umask 077 && set -C && : >"$ENV_FILE" ) || fail "Could not create $ENV_FILE."
-WROTE_ENV=true
-cat >>"$ENV_FILE" <<ENV
+# Written in one step, already restricted to this user, and never to anything that is at the path (KAN-37, KAN-56).
+ENV_STATUS=0
+write_secret_file "$ENV_FILE" <<ENV || ENV_STATUS=$?
 # Written by demo/setup.sh on $(date -u +%Y-%m-%d). Local secrets: never commit or share this file.
 # MASTER_KEY encrypts every stored private key. Keep a copy somewhere safe: without it they cannot be used.
 DB_URL=jdbc:postgresql://$PGHOST:$PGPORT/$DB_NAME
 DB_USERNAME=$DB_NAME
 DB_PASSWORD=$DB_PASSWORD
 MASTER_KEY=$MASTER_KEY
+DB_REQUIRE_AUTH=$PGREQUIREAUTH
 ENV
+case "$ENV_STATUS" in
+  0) WROTE_ENV=true ;;
+  1) fail "$ENV_FILE appeared while setup was running. Setup never overwrites it and wrote nothing to it." ;;
+  *) fail "Could not create $ENV_FILE. Its folder must be writable and on a disk that supports hard links." ;;
+esac
 echo "Written, readable by you only."
 
 step "Build the backend and issue the first API key"
@@ -103,7 +107,7 @@ mkdir -p "$RUN_DIR" && chmod 700 "$RUN_DIR"
 # Run from demo/.run so no other .env file is picked up, with the new settings in the environment.
 ISSUE_STATUS=0
 ISSUE_OUT="$(cd "$RUN_DIR" && DB_URL="jdbc:postgresql://$PGHOST:$PGPORT/$DB_NAME" DB_USERNAME="$DB_NAME" \
-  DB_PASSWORD="$DB_PASSWORD" MASTER_KEY="$MASTER_KEY" java -jar "$JAR" issue-api-key 2>&1)" || ISSUE_STATUS=$?
+  DB_PASSWORD="$DB_PASSWORD" MASTER_KEY="$MASTER_KEY" DB_REQUIRE_AUTH="$PGREQUIREAUTH" java -jar "$JAR" issue-api-key 2>&1)" || ISSUE_STATUS=$?
 API_KEY="$(grep -Eo 'ql_test_[A-Za-z0-9_-]{43}' <<<"$ISSUE_OUT" | head -n 1 || true)"
 if [ "$ISSUE_STATUS" -ne 0 ] || [ -z "$API_KEY" ]; then
   echo "$ISSUE_OUT" | tail -n 30 >&2

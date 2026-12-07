@@ -25,6 +25,8 @@ chmod 700 "$WORK"
 BACKEND_PID=""
 DASHBOARD_PID=""
 CREATED_DB=false
+# Log in to the database with SCRAM-SHA-256 only, so an impostor on its port gets nothing (KAN-53). Needs psql 16.
+export PGREQUIREAUTH="${PGREQUIREAUTH:-scram-sha-256}"
 
 log() { printf '\n== %s\n' "$*"; }
 mask() { if [ "${GITHUB_ACTIONS:-}" = "true" ]; then echo "::add-mask::$1"; fi; }
@@ -80,8 +82,8 @@ log "Build the backend"
 JAR="$(ls "$ROOT"/backend/target/quantumlock-backend-*.jar | grep -v -- '-plain' | head -n 1)"
 
 # The backend reads these from the environment. It runs from $WORK, so a developer's backend/.env is not used.
-export DB_URL="jdbc:postgresql://${PGHOST:-localhost}:${PGPORT:-5432}/$DB_NAME"
-export DB_USERNAME="$APP_PGUSER" DB_PASSWORD MASTER_KEY PORT="$BACKEND_PORT"
+export DB_URL="jdbc:postgresql://${PGHOST:-127.0.0.1}:${PGPORT:-5432}/$DB_NAME"
+export DB_USERNAME="$APP_PGUSER" DB_PASSWORD MASTER_KEY PORT="$BACKEND_PORT" DB_REQUIRE_AUTH="$PGREQUIREAUTH"
 # Grace period settings that are not the defaults (7 and 90), so the browser test shows that the dashboard uses the
 # server's settings (KAN-49) instead of numbers of its own.
 export ROTATION_GRACE_DAYS=3 ROTATION_MAX_GRACE_DAYS=30

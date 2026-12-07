@@ -57,16 +57,21 @@ backend_needs_build() {
     [ -n "$(find "$ROOT/backend/src" "$ROOT/backend/pom.xml" -newer "$BUILD_STAMP" -print -quit)" ]
 }
 
-# Connects to PostgreSQL as an administrator: PGHOST, PGPORT and PGUSER as usual (defaults localhost, 5432, postgres).
+# Connects to PostgreSQL as an administrator: PGHOST, PGPORT and PGUSER as usual (defaults 127.0.0.1, 5432, postgres).
 # The password comes from PGPASSWORD or is asked for once. It stays in this script's environment only.
 connect_admin() {
   need psql "Install the PostgreSQL client (psql) and try again, or add its bin folder to PATH."
   local major
   major="$(psql --version | grep -Eo '[0-9]+' | head -n 1)"
-  [ "$major" -ge 15 ] || fail "psql 15 or later is needed, found $(psql --version)."
-  export PGHOST="${PGHOST:-localhost}" PGPORT="${PGPORT:-5432}" PGUSER="${PGUSER:-postgres}"
-  case "$PGHOST" in /*) fail "Set PGHOST to a host name such as localhost, not a socket folder: the backend connects over TCP." ;; esac
+  # psql 16 is the first that knows PGREQUIREAUTH (below).
+  [ "$major" -ge 16 ] || fail "psql 16 or later is needed, found $(psql --version)."
+  export PGHOST="${PGHOST:-127.0.0.1}" PGPORT="${PGPORT:-5432}" PGUSER="${PGUSER:-postgres}"
+  case "$PGHOST" in /*) fail "Set PGHOST to an address such as 127.0.0.1, not a socket folder: the backend connects over TCP." ;; esac
   unset PGDATABASE
+  # Any program can take the PostgreSQL port while the server is stopped. Log in with SCRAM-SHA-256 only, which never
+  # sends the password and makes the server prove it knows it, so an impostor gets neither the password nor our SQL
+  # (KAN-53). A server that lets local programs in without a password needs PGREQUIREAUTH=none (see the README).
+  export PGREQUIREAUTH="${PGREQUIREAUTH:-scram-sha-256}"
   if ! psql -X -w -tA -d postgres -c 'SELECT 1' >/dev/null 2>&1; then
     if [ -z "${PGPASSWORD:-}" ] && [ -t 0 ]; then
       read -rs -p "Password of the PostgreSQL user $PGUSER (not shown): " PGPASSWORD
@@ -74,7 +79,7 @@ connect_admin() {
       export PGPASSWORD
     fi
     psql -X -w -tA -d postgres -c 'SELECT 1' >/dev/null ||
-      fail "Could not connect to PostgreSQL as $PGUSER on $PGHOST:$PGPORT. Is the server running and the password right?"
+      fail "Could not connect to PostgreSQL as $PGUSER on $PGHOST:$PGPORT. Is the server running and the password right? A server that needs no password (Homebrew's default) also needs PGREQUIREAUTH=none."
   fi
   [ "$(psql -X -w -tA -d postgres -c "SELECT rolsuper OR (rolcreaterole AND rolcreatedb) FROM pg_roles WHERE rolname = current_user")" = t ] ||
     fail "The PostgreSQL user $PGUSER may not create users and databases. Use an administrator such as postgres (PGUSER)."
@@ -87,6 +92,28 @@ db_or_user_exists() { # name
 SELECT 1 FROM pg_database WHERE datname = :'name' UNION SELECT 1 FROM pg_roles WHERE rolname = :'name';
 SQL
 )" ]
+}
+
+# write_secret_file PATH: writes standard input to a new file that only the current user can read (KAN-37, KAN-56).
+# The text goes into a private temporary file next to PATH (mode 600 from the start) and is then hard-linked into
+# place. Linking fails when anything is at PATH, a file, a pipe or a link, so secrets never reach something another
+# account put there and an existing file is never overwritten. Returns 1 when PATH is taken and 2 when the folder
+# cannot be written or cannot hold hard links, each time with nothing written to PATH.
+write_secret_file() {
+  local path="$1" tmp status=0
+  mkdir -p "$(dirname "$path")" || return 2
+  tmp="$(umask 077 && mktemp "$path.XXXXXX")" || return 2
+  cat >"$tmp" || status=2
+  if [ "$status" -eq 0 ] && ! ln -n "$tmp" "$path" 2>/dev/null; then
+    if [ -e "$path" ] || [ -L "$path" ]; then status=1; else status=2; fi
+  fi
+  # A folder at PATH would have taken the link inside it: only the very file just written counts.
+  if [ "$status" -eq 0 ] && { [ -L "$path" ] || [ ! -f "$path" ] || [ ! "$path" -ef "$tmp" ]; }; then
+    rm -f "$path/$(basename "$tmp")" 2>/dev/null || true
+    status=1
+  fi
+  rm -f "$tmp"
+  return "$status"
 }
 
 # Setup hands the new API key over without printing it (KAN-34): it shows a masked form, and the person presses C to
