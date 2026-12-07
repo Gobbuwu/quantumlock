@@ -12,7 +12,7 @@ spring:
       - optional:file:.env[.properties]
       - optional:file:backend/.env[.properties]
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/quantumlock}
+    url: ${DB_URL:jdbc:postgresql://127.0.0.1:5432/quantumlock}
     username: ${DB_USERNAME:quantumlock}
     # No default on purpose. The app refuses to start until you set DB_PASSWORD yourself,
     # so a well-known password can never end up protecting the key store.
@@ -63,6 +63,11 @@ springdoc:
     path: /swagger-ui.html
 
 quantumlock:
+  database:
+    # How the backend may log in to PostgreSQL (KAN-53), with the values of PostgreSQL's require_auth. SCRAM-SHA-256
+    # never sends the password and makes the server prove it knows it, so a program that takes the database port
+    # gets nothing. Change it only for a server that lets local programs in without a password (for example none).
+    require-auth: ${DB_REQUIRE_AUTH:scram-sha-256}
   # Encrypts every stored private key (AES-256-GCM). 32 random bytes, Base64 encoded. No default on purpose:
   # the app refuses to start without it. Keep it out of git and keep a copy: if it is lost, every stored
   # private key is lost with it. See backend/.env.example for how to create one.

@@ -12,7 +12,7 @@ anything. If a step fails, everything it created is removed again.
 NAME is the database and user name (default quantumlock). PATH is the settings file (default backend\.env).
 The API key is shown masked, with keys to copy or show it, so it does not appear on screen unless you ask. Without a
 terminal setup stops before it changes anything. -ShowKey prints the key instead, for scripts: keep that output private.
-PostgreSQL administrator: PGHOST, PGPORT, PGUSER (defaults localhost, 5432, postgres) and PGPASSWORD,
+PostgreSQL administrator: PGHOST, PGPORT, PGUSER (defaults 127.0.0.1, 5432, postgres) and PGPASSWORD,
 which is asked for when it is not set. macOS and Linux: demo/setup.sh does the same.
 #>
 param(
@@ -84,7 +84,8 @@ try {
     $nl = [Environment]::NewLine
     $text = "# Written by demo\setup.ps1 on $([DateTime]::UtcNow.ToString('yyyy-MM-dd')). Local secrets: never commit or share this file.$nl" +
         "# MASTER_KEY encrypts every stored private key. Keep a copy somewhere safe: without it they cannot be used.$nl" +
-        "DB_URL=$dbUrl${nl}DB_USERNAME=$DbName${nl}DB_PASSWORD=$dbPassword${nl}MASTER_KEY=$masterKey$nl"
+        "DB_URL=$dbUrl${nl}DB_USERNAME=$DbName${nl}DB_PASSWORD=$dbPassword${nl}MASTER_KEY=$masterKey$nl" +
+        "DB_REQUIRE_AUTH=$env:PGREQUIREAUTH$nl"
     New-SecretFile $EnvFile $text
     $wroteEnv = $true
     Write-Host 'Written, readable by you only.'
@@ -96,11 +97,12 @@ try {
     Set-TempEnv 'DB_USERNAME' $DbName
     Set-TempEnv 'DB_PASSWORD' $dbPassword
     Set-TempEnv 'MASTER_KEY' $masterKey
+    Set-TempEnv 'DB_REQUIRE_AUTH' $env:PGREQUIREAUTH
     Push-Location $RunDir
     try { $out = Invoke-Native { & $java -jar $jar issue-api-key 2>&1 | ForEach-Object { "$_" } } }
     finally { Pop-Location }
     $issueCode = $LASTEXITCODE
-    foreach ($name in @('DB_URL', 'DB_USERNAME', 'DB_PASSWORD', 'MASTER_KEY')) { Set-TempEnv $name '' }
+    foreach ($name in @('DB_URL', 'DB_USERNAME', 'DB_PASSWORD', 'MASTER_KEY', 'DB_REQUIRE_AUTH')) { Set-TempEnv $name '' }
     $match = [regex]::Match(($out -join "`n"), 'ql_test_[A-Za-z0-9_-]{43}')
     if ($issueCode -ne 0 -or -not $match.Success) {
         $out | Select-Object -Last 30 | ForEach-Object { Write-Host $_ }
