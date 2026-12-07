@@ -158,16 +158,20 @@ export function createMockApi({ initialKeys, delayMs = DELAY_MS, now = () => Dat
         throw new ApiError(400, 'invalid_request')
       }
       const old = usable(id, 'rotate')
-      const replacement = mockKey(old.algorithm, 'active', iso())
+      // One reading of the clock for the whole rotation, as on the server: the grace period then ends exactly that
+      // many days after the rotation, also when the clock moves on while this runs.
+      const at = now()
+      const time = new Date(at).toISOString()
+      const replacement = mockKey(old.algorithm, 'active', time)
       keys.push(replacement)
       Object.assign(old, {
         status: 'rotated',
-        rotatedAt: iso(),
-        gracePeriodEndsAt: new Date(now() + gracePeriodDays * DAY_MS).toISOString(),
+        rotatedAt: time,
+        gracePeriodEndsAt: new Date(at + gracePeriodDays * DAY_MS).toISOString(),
         replacedBy: replacement.keyPairId,
       })
-      record('rotate', true, id)
-      record('generate', true, replacement.keyPairId)
+      record('rotate', true, id, time)
+      record('generate', true, replacement.keyPairId, time)
       return { ...replacement }
     },
     async revokeKey(id) {
