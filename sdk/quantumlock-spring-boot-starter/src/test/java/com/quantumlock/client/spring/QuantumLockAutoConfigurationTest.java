@@ -78,6 +78,29 @@ class QuantumLockAutoConfigurationTest {
     }
 
     @Test
+    void theTrustedCertificateSettingIsPassedOn() {
+        // A file that does not exist shows the setting reached the client: the client refuses to be built.
+        context.withPropertyValues("quantumlock.api-url=https://127.0.0.1:8443", "quantumlock.api-key=" + API_KEY,
+                "quantumlock.trusted-certificate=no-such-file-here.pem").run(started -> {
+                    assertThat(started).hasFailed();
+                    assertThat(started.getStartupFailure()).rootCause()
+                            .hasMessageContaining("trusted certificate file could not be read")
+                            .hasMessageContaining("quantumlock.trusted-certificate");
+                    assertThat(started.getStartupFailure().getMessage()).doesNotContain("no-such-file-here");
+                });
+    }
+
+    @Test
+    void anEmptyTrustedCertificateSettingMeansNone() {
+        context.withPropertyValues("quantumlock.api-url=http://127.0.0.1:8080", "quantumlock.api-key=" + API_KEY,
+                "quantumlock.trusted-certificate=").run(started -> {
+                    assertThat(started).hasNotFailed().hasSingleBean(QuantumLockClient.class);
+                    assertThat(started.getBean(QuantumLockProperties.class).toString())
+                            .contains("trustedCertificate=none");
+                });
+    }
+
+    @Test
     void yourOwnClientWins() {
         context.withUserConfiguration(OwnClient.class)
                 .run(started -> assertThat(started).hasSingleBean(QuantumLockClient.class)

@@ -4,6 +4,7 @@ import com.quantumlock.account.AccountRepository;
 import com.quantumlock.auth.ApiKeyService;
 import com.quantumlock.auth.IssueApiKeyCommand;
 import com.quantumlock.auth.RevokeApiKeysCommand;
+import com.quantumlock.tls.NewTlsCertificateCommand;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -16,7 +17,8 @@ import org.springframework.scheduling.annotation.EnableScheduling;
  *
  * <p>Started with the argument {@code issue-api-key} or {@code revoke-api-keys} it does not start the web server: it
  * issues one API key, or revokes all of a team's keys, and exits (see {@link IssueApiKeyCommand} and
- * {@link RevokeApiKeysCommand}).
+ * {@link RevokeApiKeysCommand}). With {@code new-tls-certificate} it prints a private key and certificate for TLS
+ * on this computer and exits ({@link NewTlsCertificateCommand}).
  */
 @SpringBootApplication
 @EnableScheduling // for AuditRetention (KAN-57), which does nothing unless AUDIT_RETENTION_DAYS is set
@@ -35,6 +37,14 @@ public class QuantumLockApplication {
         if (RevokeApiKeysCommand.isMistyped(args)) {
             System.err.println(RevokeApiKeysCommand.USAGE);
             System.exit(2);
+        }
+        if (NewTlsCertificateCommand.isMistyped(args)) {
+            System.err.println(NewTlsCertificateCommand.USAGE);
+            System.exit(2);
+        }
+        if (NewTlsCertificateCommand.isRequested(args)) {
+            // Needs no settings and no database, so the application is not started for it.
+            System.exit(NewTlsCertificateCommand.run(args, System.out, System.err));
         }
         if (IssueApiKeyCommand.isRequested(args)) {
             System.exit(runCommand(args, (a, keys, accounts) ->
