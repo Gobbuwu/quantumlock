@@ -209,7 +209,9 @@ describe('rotate and revoke', () => {
       Promise.resolve({ defaultGracePeriodDays, maxGracePeriodDays })
 
     it('an empty field sends no grace period, so the server default applies', async () => {
-      const { api, user } = setup([DSA])
+      // A clock that moves on at every reading: the grace period must still be exactly 7 days.
+      let clock = Date.now()
+      const { api, user } = setup([DSA], { now: () => clock++ })
       const rotate = vi.spyOn(api, 'rotateKey')
       const form = await openRotate(api, user)
       await within(form).findByText(/default of 7 days/)
