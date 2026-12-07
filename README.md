@@ -222,6 +222,13 @@ In Swagger UI click **Authorize** and paste it. With a key you can also create m
 list them (`GET /api/v1/api-keys`) and revoke one (`DELETE /api/v1/api-keys/{apiKeyId}`). A team can have at most
 10 keys that are not revoked (`API_KEYS_MAX_ACTIVE`); revoke one to make room for another.
 
+If a key was stolen, revoke all of the team's keys without the API, then issue a new one (the backend does not need
+to be running, and the account id can follow after a space as above):
+
+```bash
+./mvnw spring-boot:run "-Dspring-boot.run.arguments=revoke-api-keys"
+```
+
 ### Endpoints
 
 | Endpoint | What it does |
@@ -298,7 +305,7 @@ Set any of them in `backend/.env` (or as an environment variable) and restart th
 | `MAX_REQUEST_BYTES` | `65536` | Largest request body in bytes; larger requests get 413 |
 | `ROTATION_GRACE_DAYS` | `7` | Days a rotated key pair can still decapsulate and verify when the caller does not say (0 to 3650) |
 | `ROTATION_MAX_GRACE_DAYS` | `90` | The most a caller may ask for (0 to 3650) |
-| `RATE_LIMIT_PER_MINUTE` | `120` | Requests one API key may make in a minute (1 to 1000000) |
+| `RATE_LIMIT_PER_MINUTE` | `120` | Requests one team may make in a minute, all its API keys together (1 to 1000000) |
 | `RATE_LIMIT_FAILED_CHECKS_PER_MINUTE` | `20` | Failed API-key checks one client address may cause in a minute (1 to 1000000) |
 | `API_KEYS_MAX_ACTIVE` | `10` | API keys a team may have that are not revoked (1 to 1000); creating one more gets 409 |
 | `SERVER_ADDRESS` | `127.0.0.1` | Leave alone unless you know why you are changing it (see [SECURITY.md](SECURITY.md)) |
@@ -308,7 +315,7 @@ Set any of them in `backend/.env` (or as an environment variable) and restart th
 
 Requests are rate limited:
 
-- Each API key may make 120 requests per minute (`RATE_LIMIT_PER_MINUTE`).
+- Each team may make 120 requests per minute, all its API keys together (`RATE_LIMIT_PER_MINUTE`).
 - A client address that fails the API-key check 20 times in a minute (`RATE_LIMIT_FAILED_CHECKS_PER_MINUTE`) gets
   429 for its failed checks for the rest of that minute; a valid key is never refused because of its address.
 - Both answers are 429 `{"error": "rate_limited"}` with a `Retry-After` header that gives the seconds to wait.

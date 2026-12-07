@@ -60,18 +60,18 @@ public final class ApiKeyAuthFilter implements Filter {
 
     private final ApiKeyService apiKeys;
     private final RateLimiter failedChecksPerAddress;
-    private final RateLimiter requestsPerKey;
+    private final RateLimiter requestsPerTeam;
     private final Predicate<String> allowedHost;
 
     /**
      * @param allowedHost true for a host name the API answers to (the Host allow list); an Origin header must name
      *                    one of them
      */
-    public ApiKeyAuthFilter(ApiKeyService apiKeys, RateLimiter failedChecksPerAddress, RateLimiter requestsPerKey,
+    public ApiKeyAuthFilter(ApiKeyService apiKeys, RateLimiter failedChecksPerAddress, RateLimiter requestsPerTeam,
             Predicate<String> allowedHost) {
         this.apiKeys = apiKeys;
         this.failedChecksPerAddress = failedChecksPerAddress;
-        this.requestsPerKey = requestsPerKey;
+        this.requestsPerTeam = requestsPerTeam;
         this.allowedHost = allowedHost;
     }
 
@@ -116,7 +116,9 @@ public final class ApiKeyAuthFilter implements Filter {
             Rejections.write(httpResponse, HttpServletResponse.SC_UNAUTHORIZED, "unauthorized");
             return;
         }
-        long wait = requestsPerKey.acquire(caller.get().apiKeyId().toString());
+        // Counted per team, not per key: a team can create new keys, so a limit per key could be multiplied, and a
+        // stream of new keys could fill the limiter's table and lock out every other team (KAN-54).
+        long wait = requestsPerTeam.acquire(caller.get().accountId().toString());
         if (wait > 0) {
             Rejections.tooManyRequests(httpResponse, wait);
             return;

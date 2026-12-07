@@ -87,6 +87,20 @@ public class ApiKeyService {
         return apiKeys.findByAccountIdOrderByCreatedAtDesc(accountId);
     }
 
+    /** Revokes every key of the account that is not revoked yet, and returns how many (KAN-54). */
+    @Transactional
+    public int revokeAll(UUID accountId) {
+        int revoked = 0;
+        for (ApiKeyEntity key : apiKeys.findByAccountIdOrderByCreatedAtDesc(accountId)) {
+            if (!key.isRevoked()) {
+                key.revoke();
+                apiKeys.save(key);
+                revoked++;
+            }
+        }
+        return revoked;
+    }
+
     /**
      * Revokes one of the account's keys. It stops working on the next request. Revoking twice is allowed.
      * A key of another account is reported exactly like a key that does not exist.

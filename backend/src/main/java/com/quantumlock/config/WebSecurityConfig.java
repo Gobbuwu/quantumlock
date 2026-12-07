@@ -55,9 +55,9 @@ public class WebSecurityConfig {
         return registration;
     }
 
-    /** Most requests one API key may make in a minute (KAN-31). */
+    /** Most requests one team may make in a minute, all its API keys together (KAN-31, KAN-54). */
     @Bean
-    public RateLimiter requestsPerKeyLimiter(
+    public RateLimiter requestsPerTeamLimiter(
             @Value("${quantumlock.rate-limit.requests-per-minute:120}") int perMinute) {
         return limiter(perMinute, "RATE_LIMIT_PER_MINUTE");
     }
@@ -71,12 +71,12 @@ public class WebSecurityConfig {
 
     @Bean
     public FilterRegistrationBean<ApiKeyAuthFilter> apiKeyAuthFilter(ApiKeyService apiKeys,
-            RateLimiter failedChecksPerAddressLimiter, RateLimiter requestsPerKeyLimiter,
+            RateLimiter failedChecksPerAddressLimiter, RateLimiter requestsPerTeamLimiter,
             FilterRegistrationBean<AllowedHostsFilter> allowedHostsFilter) {
         // The same allow list as the Host check: an Origin header must name one of these hosts (KAN-36).
         AllowedHostsFilter allowedHosts = allowedHostsFilter.getFilter();
         FilterRegistrationBean<ApiKeyAuthFilter> registration = new FilterRegistrationBean<>(new ApiKeyAuthFilter(
-                apiKeys, failedChecksPerAddressLimiter, requestsPerKeyLimiter, allowedHosts::isAllowed));
+                apiKeys, failedChecksPerAddressLimiter, requestsPerTeamLimiter, allowedHosts::isAllowed));
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 40);
         return registration;
     }

@@ -7,7 +7,7 @@ import java.util.Iterator;
 import java.util.Map;
 
 /**
- * Counts events per key (an API key id, a client address) in fixed windows, by default one minute (KAN-31).
+ * Counts events per key (a team's account id, a client address) in fixed windows, by default one minute (KAN-31).
  *
  * <p>Memory is capped: at most {@code maxEntries} keys are tracked. When the table is full even after dropping
  * finished windows, a key it does not know yet is treated as over the limit, so a flood of made-up keys can
