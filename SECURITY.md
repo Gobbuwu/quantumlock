@@ -37,7 +37,9 @@ own computer only (no TLS yet). That is the default and it is enforced by the se
 | Loosely typed input changes meaning | Number fields take JSON numbers only and whole ones: `"7"`, `7.5` and `true` are refused with 400, not turned into 7 | `spring.jackson.*` in `application.yml` |
 | An application using the SDK leaks its API key or a shared secret | The Java SDK sends the key in the `X-API-Key` header only, refuses plain `http://` except on the same computer, never follows redirects, times out every call and checks every answer strictly. The key and secrets never appear in `toString()`, exception messages or logs, and `SharedSecret` can be wiped | `sdk/quantumlock-client` |
 | Floods of requests or API-key guessing | Each team may make 120 requests in any 60 seconds and 20,000 in any 24 hours, all its API keys together, so creating new keys brings no new requests and creating a key counts as a request (KAN-54). The windows roll, so there is no turn of the minute at which a limit starts again, and the team counts are rows of the `request_counts` table, so a restart does not start them again and they need no table in memory that could fill up (KAN-58). Each count is decided with the team's account row locked, a refused request is not counted, and a request that cannot be counted (the database fails) is refused with 503. A client address that fails the API-key check 20 times in 60 seconds gets 429 for its failed checks until enough of them are over a minute old, but a valid key is always checked first and never refused because of its address: every local program shares 127.0.0.1, so one of them must not lock out the others (KAN-36). A key carries 256 random bits, so guessing stays impractical without a lock. Both get 429 `rate_limited` with `Retry-After`, before any other work. Counting uses the connection's address only, never a forwarding header. Failed checks are counted in memory on purpose, so that a caller without a key can never cause a database write. At most 10,000 addresses are tracked: when the table is full, new ones are refused until a minute has passed, so a flood cannot use up memory. A team has at most 86 count rows, whatever its limits. The limits are settings (`RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_PER_DAY`, `RATE_LIMIT_FAILED_CHECKS_PER_MINUTE`) | `RollingWindow`, `TeamRequestLimits`, `RateLimiter`, `ApiKeyAuthFilter` |
-| One API key creates API keys without end | A team can have at most `API_KEYS_MAX_ACTIVE` keys that are not revoked (default 10, 1 to 1000). Creating one more gets 409 `api_key_limit_reached` and creates nothing. The count and the insert run with the team's account row locked, so requests at the same moment cannot both pass. Only the `issue-api-key` command skips the cap (KAN-46) | `ApiKeyService`, `ApiKeySettings` |
+| One API key creates API keys without end | A team can have at most `API_KEYS_MAX_ACTIVE` keys that are not revoked (default 10, 1 to 1000). Creating one more gets 409 `api_key_limit_reached` and creates nothing. The count and the insert run with the team's account row locked, so requests at the same moment cannot both pass. Only the `issue-api-key` command skips the cap (KAN-46). Under the same lock, a team can create at most `API_KEYS_MAX_CREATED_PER_DAY` keys in any 24 hours (default 20, 1 to 1000), revoked or not, so creating and revoking in turn cannot fill the table either: 409 `api_key_daily_limit_reached` (KAN-57) | `ApiKeyService`, `ApiKeySettings` |
+| One team fills the database | A team can store at most `KEY_PAIRS_MAX_PER_TEAM` key pairs (default 1000, 1 to 1000000). Rotated and revoked ones count, because their rows stay. At the cap, generating and rotating get 409 `key_pair_limit_reached`, before any key is generated, and change nothing; the refusal is audited. The count and the insert run with the team's account row locked, so requests at the same moment cannot both take the last place. Audit rows grow by at most `RATE_LIMIT_PER_DAY` a day per team, and with `AUDIT_RETENTION_DAYS` set (30 to 3650; default 0 keeps everything) entries older than that are deleted once an hour, which bounds the total. Request counts are at most 86 rows per team (KAN-57, KAN-58) | `KeyPairStore`, `KeyPairSettings`, `AuditRetention`, `TeamRequestLimits` |
+| Health checks use up the database connections | The health check is public and not rate limited, and each look at the database takes a connection. It asks the database at most once in two seconds, one request at a time; requests in between get the last answer without waiting (KAN-57) | `HealthController` |
 | The API key shows on screen, in a screenshot or in a saved log | Demo setup shows a new key masked (`ql_test_...` and the last four characters) and prints it in full only when the person presses S or passes `--show-key`. C copies it: on Windows the copy is marked so it stays out of clipboard history and is not synced to other devices, and Enter clears the clipboard if it still holds the key. The key reaches a clipboard tool through standard input only, never a command line or a file. Without a terminal, setup stops before it changes anything. The dashboard's key field stays masked unless Show is pressed, hides again when the form is sent and is not a password field, so browsers do not offer to save the key | `demo/common.ps1`, `demo/common.sh`, `ApiKeyForm` |
 | Another account on the computer reads the demo's secrets | Setup creates `backend/.env` already restricted to the current user (mode 600, or on Windows an ACL for the current user only with nothing inherited), as part of creating it, and never over an existing file. Database passwords reach psql through its environment (`\getenv`), never its command line, where other users could see them in the process list | `demo/common.ps1`, `demo/setup.sh`, `e2e/run.sh` |
 | Secrets or keys committed by accident | `.env` files and key files (`*.pem`, `*.key`, `*.p12`, `*.jks`) are ignored by git | `.gitignore` |
@@ -71,6 +73,12 @@ own computer only (no TLS yet). That is the default and it is enforced by the se
   the API: 429 with `Retry-After`, no work done for a refused request, one limit shared by all keys of a team, other
   teams unaffected, no new requests from newly created keys, a blocked address that still accepts a valid key, cross-site requests refused without counting,
   forwarding headers ignored and the health check never limited.
+- `KeyPairLimitTest` checks the cap on stored key pairs: generating stops at the cap, rotated and revoked key pairs
+  count, a rotation at the cap changes nothing, refusals are audited, and of 8 requests at once with room for one
+  exactly one passes. `ApiKeyDailyLimitTest` checks the same for API keys created in 24 hours, and that revoking
+  makes no room. `AuditRetentionTest` checks that nothing is deleted by default, only older entries when set, and
+  that the setting cannot go below 30 days. `HealthCheckReuseTest` checks that 500 health checks take one database
+  connection and that a slow database does not make the others wait.
 - `SecureDefaultsTest` fails the build if someone gives `DB_PASSWORD` a default, opens the listen address
   or switches error details back on.
 - `PostQuantumMisuseTest` feeds Bouncy Castle tampered ciphertexts, malformed and swapped keys, corrupted
@@ -100,9 +108,15 @@ Nothing here makes the application impossible to attack. These gaps are known an
   exact times would need. It is never allowed one request too many.
 - **Every request with a valid key writes to the database** (its count), also a read. Fine on one computer; a busy
   hosted version would keep these counts in a store built for it.
-- **No storage quota per team.** A team may keep as many key pairs as it likes, and every operation adds an audit row.
-  The rate limits slow growth to `RATE_LIMIT_PER_DAY` rows a day per team, but nothing caps the total. Fine on
-  one computer; a hosted version needs a quota per team and a retention rule for the audit log.
+- **The audit log is kept for ever unless `AUDIT_RETENTION_DAYS` is set.** It grows by at most `RATE_LIMIT_PER_DAY`
+  rows a day per team. Deleting audit entries removes evidence, so retention is off by default and cannot be set
+  below 30 days. A hosted version would archive old entries instead of deleting them.
+- **A team at `KEY_PAIRS_MAX_PER_TEAM` cannot rotate.** A rotation stores one more key pair, and key pairs are never
+  deleted. The person running the backend raises the setting. A hosted version needs a way to archive old key pairs.
+- **The number of teams is not capped**, because the API cannot create a team: teams are rows added to the database
+  by hand. A hosted version with sign-up needs its own limit there.
+- **The health check can be up to two seconds old.** A database that has just stopped or come back is reported that
+  much later.
 - All API keys of a team share its rate limit, so one busy program, or a stolen key, can use up the team's requests
   for the next minute, or the next day, including the request that would revoke the stolen key. Other teams are not affected.
   The `revoke-api-keys` command revokes all of a team's keys without the API, and `issue-api-key` then gives a new
@@ -236,6 +250,10 @@ Done in KAN-46. Keep these true:
   requests at the same moment cannot both pass the check. `ApiKeyLimitTest` sends 8 at once with room for one;
   without the lock all 8 got through on PostgreSQL.
 - Only the `issue-api-key` command skips the cap, and it says so. Never let an API call skip it.
+- Added in KAN-57, under the same lock: at most `API_KEYS_MAX_CREATED_PER_DAY` keys created for a team in any 24
+  hours, counting revoked keys and keys made by the command (`ApiKeyDailyLimitTest`). The same pattern caps stored
+  key pairs (`KeyPairStore`, `KeyPairLimitTest`): lock the account row, count, then insert, and always lock the
+  account row before a key pair row.
 
 ### SDK (task 5.1 and later)
 

@@ -170,14 +170,14 @@ class ApiKeyLimitTest {
     @ParameterizedTest(name = "refuses {0}")
     @ValueSource(ints = {0, -1, 1001, Integer.MIN_VALUE, Integer.MAX_VALUE})
     void theSettingRefusesAValueOutsideTheRange(int value) {
-        IllegalStateException e = assertThrows(IllegalStateException.class, () -> new ApiKeySettings(value));
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> new ApiKeySettings(value, 20));
         assertEquals("API_KEYS_MAX_ACTIVE must be 1 to 1000.", e.getMessage());
     }
 
     @ParameterizedTest(name = "accepts {0}")
     @ValueSource(ints = {1, 10, 1000})
     void theSettingAcceptsAValueInTheRange(int value) {
-        assertEquals(value, new ApiKeySettings(value).maxActive());
+        assertEquals(value, new ApiKeySettings(value, 20).maxActive());
     }
 
     private org.springframework.test.web.servlet.ResultActions create() throws Exception {

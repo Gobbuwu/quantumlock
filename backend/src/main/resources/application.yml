@@ -76,6 +76,17 @@ quantumlock:
     # The most API keys a team may have that are not revoked (KAN-46, 1 to 1000). Over it, POST /api/v1/api-keys
     # answers 409 {"error":"api_key_limit_reached"}. The issue-api-key command skips this cap.
     max-active-per-team: ${API_KEYS_MAX_ACTIVE:10}
+    # The most API keys created for a team in any 24 hours, revoked or not (KAN-57, 1 to 1000), so creating and
+    # revoking in turn cannot fill the table. Over it, POST /api/v1/api-keys answers 409
+    # {"error":"api_key_daily_limit_reached"}. The issue-api-key command skips this cap too.
+    max-created-per-day: ${API_KEYS_MAX_CREATED_PER_DAY:20}
+  key-pairs:
+    # The most key pairs a team may have stored, whatever their state (KAN-57, 1 to 1000000). Rotated and revoked
+    # ones count: their rows stay. Over it, generating or rotating answers 409 {"error":"key_pair_limit_reached"}.
+    max-per-team: ${KEY_PAIRS_MAX_PER_TEAM:1000}
+  audit:
+    # Days audit entries are kept (KAN-57). 0 keeps them for ever. 30 to 3650 deletes older entries once an hour.
+    retention-days: ${AUDIT_RETENTION_DAYS:0}
   security:
     # Host names the API answers to (comma separated). Requests with any other Host header get 400.
     allowed-hosts: ${ALLOWED_HOSTS:localhost,127.0.0.1}

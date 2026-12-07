@@ -131,6 +131,8 @@ export function describeError(error) {
       return 'This key pair has the wrong algorithm for that. Signing and verifying need an ML-DSA-65 key pair, encapsulating and decapsulating an ML-KEM-1024 one.'
     case 'key_not_found':
       return 'The API has no such key pair for your team. Reload the list.'
+    case 'key_pair_limit_reached':
+      return 'Your team already stores as many key pairs as it may, counting rotated and revoked ones. Nothing was changed. Whoever runs the backend can raise KEY_PAIRS_MAX_PER_TEAM.'
     case 'operation_failed':
       return 'The server could not complete that, and nothing was changed. Try again.'
     case 'payload_too_large':
