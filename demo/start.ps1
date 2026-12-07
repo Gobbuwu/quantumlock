@@ -117,6 +117,8 @@ try {
     $dashboardLog = Join-Path $RunDir 'dashboard.log'
     $dashboardErr = Join-Path $RunDir 'dashboard-errors.log'
     Set-TempEnv 'QL_API_TARGET' "http://127.0.0.1:$backendPort"
+    # Keeps Vite from coloring the port in its log (it does on GitHub Actions), so Wait-Url finds the address there.
+    Set-TempEnv 'NO_COLOR' '1'
     # Node runs Vite directly, so $dashboard is the server itself and stopping it stops the dashboard.
     $dashboard = Start-Process -FilePath $node -ArgumentList @('node_modules/vite/bin/vite.js', 'preview') -WorkingDirectory $dashboardDir `
         -NoNewWindow -PassThru -RedirectStandardOutput $dashboardLog -RedirectStandardError $dashboardErr

@@ -97,8 +97,9 @@ BACKEND_PID=$!
 wait_for "http://127.0.0.1:$BACKEND_PORT/api/v1/health" 90 "$BACKEND_PID" "$RUN_DIR/backend.log" \
   "Tomcat started on port $BACKEND_PORT "
 echo "Backend is up."
-# Node runs Vite directly, so DASHBOARD_PID is the server itself and Ctrl+C stops it.
-(QL_API_TARGET="http://127.0.0.1:$BACKEND_PORT" exec node node_modules/vite/bin/vite.js preview >"$RUN_DIR/dashboard.log" 2>&1) &
+# Node runs Vite directly, so DASHBOARD_PID is the server itself and Ctrl+C stops it. NO_COLOR keeps Vite from
+# coloring the port in its log (it does on GitHub Actions), so wait_for finds the address there.
+(QL_API_TARGET="http://127.0.0.1:$BACKEND_PORT" NO_COLOR=1 exec node node_modules/vite/bin/vite.js preview >"$RUN_DIR/dashboard.log" 2>&1) &
 DASHBOARD_PID=$!
 wait_for "http://127.0.0.1:$DASHBOARD_PORT/" 60 "$DASHBOARD_PID" "$RUN_DIR/dashboard.log" \
   "http://127.0.0.1:$DASHBOARD_PORT/"
