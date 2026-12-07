@@ -57,16 +57,21 @@ backend_needs_build() {
     [ -n "$(find "$ROOT/backend/src" "$ROOT/backend/pom.xml" -newer "$BUILD_STAMP" -print -quit)" ]
 }
 
-# Connects to PostgreSQL as an administrator: PGHOST, PGPORT and PGUSER as usual (defaults localhost, 5432, postgres).
+# Connects to PostgreSQL as an administrator: PGHOST, PGPORT and PGUSER as usual (defaults 127.0.0.1, 5432, postgres).
 # The password comes from PGPASSWORD or is asked for once. It stays in this script's environment only.
 connect_admin() {
   need psql "Install the PostgreSQL client (psql) and try again, or add its bin folder to PATH."
   local major
   major="$(psql --version | grep -Eo '[0-9]+' | head -n 1)"
-  [ "$major" -ge 15 ] || fail "psql 15 or later is needed, found $(psql --version)."
-  export PGHOST="${PGHOST:-localhost}" PGPORT="${PGPORT:-5432}" PGUSER="${PGUSER:-postgres}"
-  case "$PGHOST" in /*) fail "Set PGHOST to a host name such as localhost, not a socket folder: the backend connects over TCP." ;; esac
+  # psql 16 is the first that knows PGREQUIREAUTH (below).
+  [ "$major" -ge 16 ] || fail "psql 16 or later is needed, found $(psql --version)."
+  export PGHOST="${PGHOST:-127.0.0.1}" PGPORT="${PGPORT:-5432}" PGUSER="${PGUSER:-postgres}"
+  case "$PGHOST" in /*) fail "Set PGHOST to an address such as 127.0.0.1, not a socket folder: the backend connects over TCP." ;; esac
   unset PGDATABASE
+  # Any program can take the PostgreSQL port while the server is stopped. Log in with SCRAM-SHA-256 only, which never
+  # sends the password and makes the server prove it knows it, so an impostor gets neither the password nor our SQL
+  # (KAN-53). A server that lets local programs in without a password needs PGREQUIREAUTH=none (see the README).
+  export PGREQUIREAUTH="${PGREQUIREAUTH:-scram-sha-256}"
   if ! psql -X -w -tA -d postgres -c 'SELECT 1' >/dev/null 2>&1; then
     if [ -z "${PGPASSWORD:-}" ] && [ -t 0 ]; then
       read -rs -p "Password of the PostgreSQL user $PGUSER (not shown): " PGPASSWORD
@@ -74,7 +79,7 @@ connect_admin() {
       export PGPASSWORD
     fi
     psql -X -w -tA -d postgres -c 'SELECT 1' >/dev/null ||
-      fail "Could not connect to PostgreSQL as $PGUSER on $PGHOST:$PGPORT. Is the server running and the password right?"
+      fail "Could not connect to PostgreSQL as $PGUSER on $PGHOST:$PGPORT. Is the server running and the password right? A server that needs no password (Homebrew's default) also needs PGREQUIREAUTH=none."
   fi
   [ "$(psql -X -w -tA -d postgres -c "SELECT rolsuper OR (rolcreaterole AND rolcreatedb) FROM pg_roles WHERE rolname = current_user")" = t ] ||
     fail "The PostgreSQL user $PGUSER may not create users and databases. Use an administrator such as postgres (PGUSER)."

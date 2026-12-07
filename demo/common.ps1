@@ -106,7 +106,8 @@ function Find-Psql {
     if (-not $path) { Fail 'psql was not found. Install PostgreSQL (https://www.postgresql.org/download/) and try again.' }
     $version = (Invoke-Native { & $path --version }) -join ''
     $match = [regex]::Match($version, '(\d+)')
-    if (-not $match.Success -or [int]$match.Groups[1].Value -lt 15) { Fail "psql 15 or later is needed, found $version." }
+    # psql 16 is the first that knows PGREQUIREAUTH (Connect-Admin).
+    if (-not $match.Success -or [int]$match.Groups[1].Value -lt 16) { Fail "psql 16 or later is needed, found $version." }
     return $path
 }
 
@@ -143,13 +144,17 @@ function Build-Backend {
     return $jar
 }
 
-# Connects to PostgreSQL as an administrator: PGHOST, PGPORT and PGUSER as usual (defaults localhost, 5432, postgres).
+# Connects to PostgreSQL as an administrator: PGHOST, PGPORT and PGUSER as usual (defaults 127.0.0.1, 5432, postgres).
 # The password comes from PGPASSWORD or is asked for once. It stays in this script's environment only.
 function Connect-Admin([string]$Psql) {
-    if (-not $env:PGHOST) { Set-TempEnv 'PGHOST' 'localhost' }
+    if (-not $env:PGHOST) { Set-TempEnv 'PGHOST' '127.0.0.1' }
     if (-not $env:PGPORT) { Set-TempEnv 'PGPORT' '5432' }
     if (-not $env:PGUSER) { Set-TempEnv 'PGUSER' 'postgres' }
     if ($env:PGDATABASE) { Set-TempEnv 'PGDATABASE' '' }
+    # Any program can take the PostgreSQL port while the server is stopped. Log in with SCRAM-SHA-256 only, which never
+    # sends the password and makes the server prove it knows it, so an impostor gets neither the password nor our SQL
+    # (KAN-53). A server that lets local programs in without a password needs PGREQUIREAUTH=none (see the README).
+    if (-not $env:PGREQUIREAUTH) { Set-TempEnv 'PGREQUIREAUTH' 'scram-sha-256' }
     Invoke-Native { & $Psql -X -w -tA -d postgres -c 'SELECT 1' 2>&1 | Out-Null }
     if ($LASTEXITCODE -ne 0) {
         if (-not $env:PGPASSWORD -and -not [Console]::IsInputRedirected) {
@@ -160,7 +165,7 @@ function Connect-Admin([string]$Psql) {
         }
         Invoke-Native { & $Psql -X -w -tA -d postgres -c 'SELECT 1' 2>&1 | Out-Null }
         if ($LASTEXITCODE -ne 0) {
-            Fail "Could not connect to PostgreSQL as $env:PGUSER on ${env:PGHOST}:$env:PGPORT. Is the server running and the password right?"
+            Fail "Could not connect to PostgreSQL as $env:PGUSER on ${env:PGHOST}:$env:PGPORT. Is the server running and the password right? A server that needs no password also needs PGREQUIREAUTH=none."
         }
     }
     $may = (Invoke-Native { & $Psql -X -w -tA -d postgres -c 'SELECT rolsuper OR (rolcreaterole AND rolcreatedb) FROM pg_roles WHERE rolname = current_user' }) -join ''

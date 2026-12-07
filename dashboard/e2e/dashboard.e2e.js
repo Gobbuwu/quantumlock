@@ -311,6 +311,9 @@ test('"Skip to content" keeps the Audit log open and moves focus into the page (
 
 test('the lock-on cursor dot stays on the pointer while the mouse button is held (KAN-51)', async ({ page }) => {
   await page.goto('/')
+  // The cursor starts listening for the mouse in a React effect, which can run after the page's load event. A move
+  // sent before that is lost and the dot never comes, so wait for the class the same effect sets (KAN-55).
+  await expect(page.locator('html.has-lock-cursor')).toHaveCount(1)
   const dot = page.locator('.lock-cursor .lock-dot')
   const center = () =>
     dot.evaluate((el) => {

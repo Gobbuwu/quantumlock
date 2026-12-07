@@ -50,6 +50,16 @@ class SecureDefaultsTest {
     }
 
     @Test
+    void databaseLoginIsScramOnlyByDefault() throws IOException {
+        // KAN-53: an impostor on the database port must get neither the password nor the backend's queries.
+        String yml = applicationYml();
+
+        assertTrue(yml.contains("require-auth: ${DB_REQUIRE_AUTH:scram-sha-256}"), "DB_REQUIRE_AUTH must default to SCRAM");
+        assertTrue(yml.contains("url: ${DB_URL:jdbc:postgresql://127.0.0.1:5432/quantumlock}"),
+                "the database address must default to 127.0.0.1");
+    }
+
+    @Test
     void onlyLocalHostNamesAreAllowedByDefault() throws IOException {
         assertTrue(applicationYml().contains("allowed-hosts: ${ALLOWED_HOSTS:localhost,127.0.0.1}"));
     }

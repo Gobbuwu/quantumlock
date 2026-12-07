@@ -40,6 +40,9 @@ own computer only (no TLS yet). That is the default and it is enforced by the se
 | One API key creates API keys without end | A team can have at most `API_KEYS_MAX_ACTIVE` keys that are not revoked (default 10, 1 to 1000). Creating one more gets 409 `api_key_limit_reached` and creates nothing. The count and the insert run with the team's account row locked, so requests at the same moment cannot both pass. Only the `issue-api-key` command skips the cap (KAN-46) | `ApiKeyService`, `ApiKeySettings` |
 | The API key shows on screen, in a screenshot or in a saved log | Demo setup shows a new key masked (`ql_test_...` and the last four characters) and prints it in full only when the person presses S or passes `--show-key`. C copies it: on Windows the copy is marked so it stays out of clipboard history and is not synced to other devices, and Enter clears the clipboard if it still holds the key. The key reaches a clipboard tool through standard input only, never a command line or a file. Without a terminal, setup stops before it changes anything. The dashboard's key field stays masked unless Show is pressed, hides again when the form is sent and is not a password field, so browsers do not offer to save the key | `demo/common.ps1`, `demo/common.sh`, `ApiKeyForm` |
 | Another account on the computer reads the demo's secrets | Setup creates `backend/.env` already restricted to the current user (mode 600, or on Windows an ACL for the current user only with nothing inherited), as part of creating it, and never over an existing file. Database passwords reach psql through its environment (`\getenv`), never its command line, where other users could see them in the process list | `demo/common.ps1`, `demo/setup.sh`, `e2e/run.sh` |
+| A program that takes the PostgreSQL port while the server is stopped poses as the database | The backend's database driver (`requireAuth`) and the scripts' psql (`PGREQUIREAUTH`, so psql 16 or later is required) log in with SCRAM-SHA-256 only. It never sends the password and makes the server prove that it knows it, so an impostor that asks for the password in cleartext or as MD5, or asks for no login at all, gets refused before any password or query is sent. `DB_REQUIRE_AUTH` (default `scram-sha-256`) changes the rule only for a server without passwords, such as Homebrew's default, which already lets every account on the computer in. A `requireAuth` written into `DB_URL` would replace the setting, so never put one there. Addresses default to `127.0.0.1`, not `localhost`, so nothing tries an IPv6 address PostgreSQL may not hold (KAN-53) | `DatabaseAuthConfig`, `demo/common.sh`, `demo/common.ps1`, `e2e/run.sh` |
+| A program takes the backend or dashboard port while the demo builds, and poses as it | The start scripts refuse a port that is already in use. After that they trust the address only once the backend or the dashboard has written in its own log that it listens on that port, which it cannot do if the port was taken (KAN-53) | `demo/start.sh`, `demo/start.ps1` |
+| A browser reaches another program through the IPv6 loopback address | Links and start messages use `127.0.0.1`, the address QuantumLock listens on, and not `localhost`, which a browser may try as `::1` first (KAN-53) | `README.md`, `dashboard/README.md`, demo scripts |
 | Secrets or keys committed by accident | `.env` files and key files (`*.pem`, `*.key`, `*.p12`, `*.jks`) are ignored by git | `.gitignore` |
 
 ## How it is checked
@@ -71,6 +74,9 @@ own computer only (no TLS yet). That is the default and it is enforced by the se
   the API: 429 with `Retry-After`, no work done for a refused request, one limit shared by all keys of a team, other
   teams unaffected, no new requests from newly created keys, a blocked address that still accepts a valid key, cross-site requests refused without counting,
   forwarding headers ignored and the health check never limited.
+- `DatabaseAuthConfigTest` points the real PostgreSQL driver at a fake server that asks for a cleartext password, and
+  at one that asks for no login at all: without the setting the driver sends the password to the first and queries
+  to the second, with it the driver refuses both and sends nothing.
 - `SecureDefaultsTest` fails the build if someone gives `DB_PASSWORD` a default, opens the listen address
   or switches error details back on.
 - `PostQuantumMisuseTest` feeds Bouncy Castle tampered ciphertexts, malformed and swapped keys, corrupted
@@ -116,6 +122,14 @@ Nothing here makes the application impossible to attack. These gaps are known an
   version needs an admin permission for key management, and audit rows for creating and revoking keys.
 - Anyone who can run the backend on the computer can issue a key with `issue-api-key`. That person can also
   read the database and `.env`, so this gives them nothing new.
+- **An impostor database can still try to guess a weak password.** In SCRAM the server picks how hard the password
+  is to test, and neither psql nor the driver insists on a minimum, so an impostor that runs SCRAM itself receives
+  an answer it can test guesses against on its own computer. The random 48-character password setup creates cannot
+  be guessed this way; the PostgreSQL administrator's own password should be just as hard.
+- **Nothing proves which program holds a port.** Without TLS, a program of another account on the same computer that
+  holds port 8080 while the backend is stopped receives the API key of anyone who sends one there, from the SDK, curl
+  or Swagger UI, and can answer with made-up results. The start scripts and the database setting above cover the
+  demo's own start; TLS is what closes this for good.
 - **No TLS.** Traffic is plain HTTP, which is acceptable only because it never leaves the computer.
   Encapsulate and decapsulate return the shared secret in the response, so TLS is required before the API
   leaves the computer.
