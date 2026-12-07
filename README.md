@@ -220,6 +220,13 @@ In Swagger UI click **Authorize** and paste it. With a key you can also create m
 list them (`GET /api/v1/api-keys`) and revoke one (`DELETE /api/v1/api-keys/{apiKeyId}`). A team can have at most
 10 keys that are not revoked (`API_KEYS_MAX_ACTIVE`); revoke one to make room for another.
 
+If a key was stolen, revoke all of the team's keys without the API, then issue a new one (the backend does not need
+to be running, and the account id can follow after a space as above):
+
+```bash
+./mvnw spring-boot:run "-Dspring-boot.run.arguments=revoke-api-keys"
+```
+
 ### Endpoints
 
 | Endpoint | What it does |

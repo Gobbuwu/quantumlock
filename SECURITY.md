@@ -92,7 +92,9 @@ Nothing here makes the application impossible to attack. These gaps are known an
   The rate limit slows growth to `RATE_LIMIT_PER_MINUTE` rows a minute per team, but nothing caps the total. Fine on
   one computer; a hosted version needs a quota per team and a retention rule for the audit log.
 - All API keys of a team share its rate limit, so one busy program, or a stolen key, can use up the team's requests
-  for the rest of the minute. Other teams are not affected.
+  for the rest of the minute, including the request that would revoke the stolen key. Other teams are not affected.
+  The `revoke-api-keys` command revokes all of a team's keys without the API, and `issue-api-key` then gives a new
+  one; both need the same access to the computer as running the backend.
 - Audit row ids are one sequence for all teams, so the gap between two of a team's ids shows roughly how much
   other teams did in between. Acceptable on one computer; a hosted service should return opaque ids instead.
 - Creating and revoking API keys is not in the audit log yet: `audit_logs.action` allows only key-pair actions.
