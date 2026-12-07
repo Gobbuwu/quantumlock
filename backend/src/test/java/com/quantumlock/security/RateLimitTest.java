@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.UUID;
 
 import com.quantumlock.auth.ApiKeyService;
+import com.jayway.jsonpath.JsonPath;
 import com.quantumlock.auth.ApiKeys;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,8 +25,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /**
- * The rate limits through the real filter chain (KAN-31), with small limits: 5 requests per API key and 3 failed
- * key checks per address in a minute. Each test uses its own client address and API key, so they do not interfere.
+ * The rate limits through the real filter chain (KAN-31), with small limits: 5 requests per team and 3 failed
+ * key checks per address in a minute. Each test uses its own client address and team, so they do not interfere.
  * Window ends and Retry-After values are tested with a test clock in {@link RateLimiterTest}.
  */
 @SpringBootTest(properties = {
@@ -36,7 +37,6 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 @ActiveProfiles("test")
 class RateLimitTest {
 
-    private static final UUID DEMO_ACCOUNT = UUID.fromString("5f1c3a9e-7b2d-4e8f-9a6c-1d0e2b3c4a51");
     private static final String WRONG_KEY = "ql_test_" + "W".repeat(43);
 
     @Autowired
@@ -50,7 +50,7 @@ class RateLimitTest {
 
     @Test
     void aKeyGetsItsLimitThenATooManyRequestsAnswer() throws Exception {
-        String key = apiKeys.issue(DEMO_ACCOUNT, "test").key();
+        String key = apiKeys.issue(newTeam(), "test").key();
         for (int i = 0; i < 5; i++) {
             mockMvc.perform(from("10.0.1.1", get("/api/v1/keys")).header(ApiKeys.HEADER, key))
                     .andExpect(status().isOk());
@@ -64,7 +64,7 @@ class RateLimitTest {
 
     @Test
     void aRefusedRequestDoesNoWork() throws Exception {
-        String key = apiKeys.issue(DEMO_ACCOUNT, "test").key();
+        String key = apiKeys.issue(newTeam(), "test").key();
         int before = keyPairCount();
         int auditBefore = auditCount();
         for (int i = 0; i < 8; i++) {
@@ -76,21 +76,57 @@ class RateLimitTest {
     }
 
     @Test
-    void everyKeyHasItsOwnLimit() throws Exception {
-        String first = apiKeys.issue(DEMO_ACCOUNT, "test").key();
-        String second = apiKeys.issue(DEMO_ACCOUNT, "test").key();
+    void allKeysOfATeamShareOneLimit() throws Exception {
+        UUID team = newTeam();
+        String first = apiKeys.issue(team, "test").key();
+        String second = apiKeys.issue(team, "test").key();
         for (int i = 0; i < 5; i++) {
-            mockMvc.perform(from("10.0.3.1", get("/api/v1/keys")).header(ApiKeys.HEADER, first));
+            mockMvc.perform(from("10.0.3.1", get("/api/v1/keys")).header(ApiKeys.HEADER, i % 2 == 0 ? first : second))
+                    .andExpect(status().isOk());
         }
         mockMvc.perform(from("10.0.3.1", get("/api/v1/keys")).header(ApiKeys.HEADER, first))
                 .andExpect(status().isTooManyRequests());
         mockMvc.perform(from("10.0.3.1", get("/api/v1/keys")).header(ApiKeys.HEADER, second))
+                .andExpect(status().isTooManyRequests());
+    }
+
+    @Test
+    void anotherTeamKeepsItsOwnLimit() throws Exception {
+        String busy = apiKeys.issue(newTeam(), "test").key();
+        String other = apiKeys.issue(newTeam(), "test").key();
+        for (int i = 0; i < 5; i++) {
+            mockMvc.perform(from("10.0.3.2", get("/api/v1/keys")).header(ApiKeys.HEADER, busy));
+        }
+        mockMvc.perform(from("10.0.3.2", get("/api/v1/keys")).header(ApiKeys.HEADER, busy))
+                .andExpect(status().isTooManyRequests());
+        mockMvc.perform(from("10.0.3.2", get("/api/v1/keys")).header(ApiKeys.HEADER, other))
                 .andExpect(status().isOk());
     }
 
     @Test
+    void newKeysDoNotBringNewRequests() throws Exception {
+        // Audit lead 7 (Dec 7): with a limit per key, every new key came with a fresh allowance, so a team could
+        // create, use and revoke keys without end and fill the limiter's table. Creating a key is itself a request.
+        UUID team = newTeam();
+        String key = apiKeys.issue(team, "test").key();
+        String newest = null;
+        for (int i = 0; i < 4; i++) {
+            String body = mockMvc.perform(from("10.0.3.3", post("/api/v1/api-keys")).header(ApiKeys.HEADER, key)
+                            .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                    .andExpect(status().isCreated())
+                    .andReturn().getResponse().getContentAsString();
+            newest = JsonPath.read(body, "$.apiKey");
+        }
+        assertTrue(newest.startsWith("ql_test_"), newest);
+        mockMvc.perform(from("10.0.3.3", get("/api/v1/keys")).header(ApiKeys.HEADER, newest))
+                .andExpect(status().isOk());
+        mockMvc.perform(from("10.0.3.3", get("/api/v1/keys")).header(ApiKeys.HEADER, newest))
+                .andExpect(status().isTooManyRequests());
+    }
+
+    @Test
     void tooManyFailedChecksBlockTheAddressButNeverAValidKey() throws Exception {
-        String valid = apiKeys.issue(DEMO_ACCOUNT, "test").key();
+        String valid = apiKeys.issue(newTeam(), "test").key();
         for (int i = 0; i < 3; i++) {
             mockMvc.perform(from("10.0.4.1", get("/api/v1/keys")).header(ApiKeys.HEADER, WRONG_KEY))
                     .andExpect(status().isUnauthorized());
@@ -114,7 +150,7 @@ class RateLimitTest {
     @Test
     void aLockedOutAddressCannotStopTheLocalDashboard() throws Exception {
         // The audit's case (F2): another program on the computer fails the check over and over from 127.0.0.1.
-        String dashboardKey = apiKeys.issue(DEMO_ACCOUNT, "test").key();
+        String dashboardKey = apiKeys.issue(newTeam(), "test").key();
         for (int i = 0; i < 10; i++) {
             mockMvc.perform(from("127.0.0.1", get("/api/v1/keys")));
         }
@@ -127,7 +163,7 @@ class RateLimitTest {
 
     @Test
     void crossSiteRequestsAreRefusedWithoutCountingAsFailures() throws Exception {
-        String valid = apiKeys.issue(DEMO_ACCOUNT, "test").key();
+        String valid = apiKeys.issue(newTeam(), "test").key();
         // A hostile page loads images from the API: the browser marks them cross-site and sends no key.
         for (int i = 0; i < 10; i++) {
             mockMvc.perform(from("10.0.9.1", get("/api/v1/keys")).header("Sec-Fetch-Site", "cross-site"))
@@ -151,8 +187,9 @@ class RateLimitTest {
 
     @Test
     void successfulChecksDoNotCountAsFailures() throws Exception {
-        String valid = apiKeys.issue(DEMO_ACCOUNT, "test").key();
-        String other = apiKeys.issue(DEMO_ACCOUNT, "test").key();
+        UUID team = newTeam();
+        String valid = apiKeys.issue(team, "test").key();
+        String other = apiKeys.issue(team, "test").key();
         for (int i = 0; i < 2; i++) {
             mockMvc.perform(from("10.0.5.1", get("/api/v1/keys")).header(ApiKeys.HEADER, WRONG_KEY));
         }
@@ -203,6 +240,14 @@ class RateLimitTest {
             return r;
         };
         return request.with(remote);
+    }
+
+    /** A new team of its own, so the requests of one test do not count against another's. */
+    private UUID newTeam() {
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO accounts (account_id, team_name, contact_email) VALUES (?, ?, ?)",
+                id, "Rate limit test team", "rate-limit-test@example.com");
+        return id;
     }
 
     private int auditCount() {

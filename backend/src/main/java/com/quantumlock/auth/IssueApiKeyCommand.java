@@ -63,7 +63,7 @@ public final class IssueApiKeyCommand {
         return Arrays.stream(args).filter(a -> a.startsWith("--")).toArray(String[]::new);
     }
 
-    private static String[] plainArguments(String[] allArgs) {
+    static String[] plainArguments(String[] allArgs) {
         return Arrays.stream(allArgs).filter(a -> !a.startsWith("--")).toArray(String[]::new);
     }
 

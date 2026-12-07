@@ -15,9 +15,9 @@ class RateLimitSettingsTest {
     @ParameterizedTest(name = "refuses {0}")
     @ValueSource(ints = {0, -1, Integer.MIN_VALUE, WebSecurityConfig.MAX_PER_MINUTE + 1, Integer.MAX_VALUE})
     void refusesAValueOutsideTheRange(int value) {
-        IllegalStateException perKey = assertThrows(IllegalStateException.class,
-                () -> config.requestsPerKeyLimiter(value));
-        assertThat(perKey.getMessage()).isEqualTo("RATE_LIMIT_PER_MINUTE must be 1 to 1000000.");
+        IllegalStateException perTeam = assertThrows(IllegalStateException.class,
+                () -> config.requestsPerTeamLimiter(value));
+        assertThat(perTeam.getMessage()).isEqualTo("RATE_LIMIT_PER_MINUTE must be 1 to 1000000.");
         IllegalStateException perAddress = assertThrows(IllegalStateException.class,
                 () -> config.failedChecksPerAddressLimiter(value));
         assertThat(perAddress.getMessage()).isEqualTo("RATE_LIMIT_FAILED_CHECKS_PER_MINUTE must be 1 to 1000000.");
@@ -26,7 +26,7 @@ class RateLimitSettingsTest {
     @ParameterizedTest(name = "accepts {0}")
     @ValueSource(ints = {1, 20, 120, WebSecurityConfig.MAX_PER_MINUTE})
     void acceptsAValueInTheRange(int value) {
-        RateLimiter limiter = config.requestsPerKeyLimiter(value);
+        RateLimiter limiter = config.requestsPerTeamLimiter(value);
         for (int i = 0; i < Math.min(value, 200); i++) {
             assertThat(limiter.acquire("key")).isZero();
         }
