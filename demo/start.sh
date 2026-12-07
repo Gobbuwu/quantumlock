@@ -75,9 +75,14 @@ trap stop_all EXIT
 trap 'exit 0' INT TERM
 
 show_log() { echo "Last lines of $1:" >&2; tail -n 30 "$1" >&2; }
-wait_for() { # url, seconds, pid, log
+# Another program could take the port after the check above, while the build runs, and answer the URL in our place.
+# So the URL counts only once our own process has written, in its own log, that it listens on that port: it cannot
+# have done so if the port was taken (KAN-53).
+wait_for() { # url, seconds, pid, log, line our process writes once it listens
   for _ in $(seq "$2"); do
-    curl -fsS -o /dev/null "$1" 2>/dev/null && return 0
+    if grep -qF -- "$5" "$4" 2>/dev/null && curl -fsS -o /dev/null "$1" 2>/dev/null && kill -0 "$3" 2>/dev/null; then
+      return 0
+    fi
     kill -0 "$3" 2>/dev/null || { show_log "$4"; fail "It stopped while starting."; }
     sleep 1
   done
@@ -89,12 +94,15 @@ step "Start"
 # Started from demo/.run so the backend reads no .env file of its own, only the settings above.
 (cd "$RUN_DIR" && exec java -jar "$JAR" >"$RUN_DIR/backend.log" 2>&1) &
 BACKEND_PID=$!
-wait_for "http://127.0.0.1:$BACKEND_PORT/api/v1/health" 90 "$BACKEND_PID" "$RUN_DIR/backend.log"
+wait_for "http://127.0.0.1:$BACKEND_PORT/api/v1/health" 90 "$BACKEND_PID" "$RUN_DIR/backend.log" \
+  "Tomcat started on port $BACKEND_PORT "
 echo "Backend is up."
-# Node runs Vite directly, so DASHBOARD_PID is the server itself and Ctrl+C stops it.
-(QL_API_TARGET="http://127.0.0.1:$BACKEND_PORT" exec node node_modules/vite/bin/vite.js preview >"$RUN_DIR/dashboard.log" 2>&1) &
+# Node runs Vite directly, so DASHBOARD_PID is the server itself and Ctrl+C stops it. NO_COLOR keeps Vite from
+# coloring the port in its log (it does on GitHub Actions), so wait_for finds the address there.
+(QL_API_TARGET="http://127.0.0.1:$BACKEND_PORT" NO_COLOR=1 exec node node_modules/vite/bin/vite.js preview >"$RUN_DIR/dashboard.log" 2>&1) &
 DASHBOARD_PID=$!
-wait_for "http://127.0.0.1:$DASHBOARD_PORT/" 60 "$DASHBOARD_PID" "$RUN_DIR/dashboard.log"
+wait_for "http://127.0.0.1:$DASHBOARD_PORT/" 60 "$DASHBOARD_PID" "$RUN_DIR/dashboard.log" \
+  "http://127.0.0.1:$DASHBOARD_PORT/"
 
 cat <<READY
 

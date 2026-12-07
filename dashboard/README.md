@@ -12,7 +12,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. The page calls the backend through Vite, so start the backend first
+Open http://127.0.0.1:5173. The page calls the backend through Vite, so start the backend first
 (see the main README). If the backend is not running, the page says so and offers to try again.
 
 The page first asks for an API key. Issue one with the backend's `issue-api-key` command (main README, section 3)

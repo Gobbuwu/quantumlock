@@ -45,7 +45,7 @@ Then open http://127.0.0.1:4173 and paste the API key that setup gave you.
 |---|---|---|
 | Git, to clone the repository (or download the ZIP from GitHub instead) | any | [git-scm.com](https://git-scm.com) |
 | JDK | 21 or later. GitHub Actions tests with 21, and the Windows demo also ran on JDK 25 (Nov 23, 2026) | [Temurin](https://adoptium.net) |
-| PostgreSQL, with the password of its administrator user `postgres` | tested with version 16 | |
+| PostgreSQL, with the password of its administrator user `postgres` | 16 or later (the demo scripts need psql 16), tested with 16 | |
 | Node.js, for the dashboard | 22 or later | [nodejs.org](https://nodejs.org) |
 
 Maven does not need to be installed. The Maven Wrapper in `backend/` downloads the right version on the first run:
@@ -121,7 +121,7 @@ Every key pair stored in it is lost. On Windows `psql` is in `C:\Program Files\P
 not on the PATH.
 
 ```bash
-psql -h localhost -U postgres -d postgres -c "DROP DATABASE quantumlock;" -c "DROP ROLE quantumlock;"
+psql -h 127.0.0.1 -U postgres -d postgres -c "DROP DATABASE quantumlock;" -c "DROP ROLE quantumlock;"
 ```
 
 ### Options
@@ -136,7 +136,9 @@ Options, for example to keep a second demo next to your own setup:
 
 The administrator connection can be changed with the usual `PGHOST`, `PGPORT`, `PGUSER` and `PGPASSWORD` variables.
 With PostgreSQL from Homebrew on a Mac (`brew install postgresql@16`), the administrator is your macOS user, not
-`postgres`, and needs no password: run `PGUSER="$USER" demo/setup.sh`, and the same for `demo/remove.sh`.
+`postgres`, and needs no password: run `PGUSER="$USER" PGREQUIREAUTH=none demo/setup.sh`, and the same for
+`demo/remove.sh`. Without a password the scripts cannot check that they reach the real server, and any account on
+the Mac can open the database, so setting a password (SCRAM, the PostgreSQL default) is safer.
 GitHub Actions runs the scripts on Linux and macOS (with the bash 3.2 that comes with macOS) on every pull request
 that touches them (`.github/workflows/demo.yml`).
 
@@ -155,8 +157,8 @@ CREATE DATABASE quantumlock OWNER quantumlock;
 Then create the tables and load the demo data, from the repository folder:
 
 ```bash
-psql -h localhost -U quantumlock -d quantumlock -f database/schema.sql
-psql -h localhost -U quantumlock -d quantumlock -f database/seed.sql
+psql -h 127.0.0.1 -U quantumlock -d quantumlock -f database/schema.sql
+psql -h 127.0.0.1 -U quantumlock -d quantumlock -f database/seed.sql
 ```
 
 > [!NOTE]
@@ -164,7 +166,7 @@ psql -h localhost -U quantumlock -d quantumlock -f database/seed.sql
 > the audit log accepts key revocations (KAN-30). It is safe to run again:
 >
 > ```bash
-> psql -h localhost -U postgres -d quantumlock -v ON_ERROR_STOP=1 -f database/upgrades/001-revoke-action.sql
+> psql -h 127.0.0.1 -U postgres -d quantumlock -v ON_ERROR_STOP=1 -f database/upgrades/001-revoke-action.sql
 > ```
 
 ## 2. Set the password and the master key (once)
@@ -199,8 +201,8 @@ cd backend
 
 Then open:
 
-- Health check: http://localhost:8080/api/v1/health should return `"status": "UP"`, `"database": "UP"` and `"cryptoProvider": "UP"`
-- API docs (Swagger UI): http://localhost:8080/swagger-ui.html, where you can try the [endpoints](#endpoints)
+- Health check: http://127.0.0.1:8080/api/v1/health should return `"status": "UP"`, `"database": "UP"` and `"cryptoProvider": "UP"`
+- API docs (Swagger UI): http://127.0.0.1:8080/swagger-ui.html, where you can try the [endpoints](#endpoints)
 
 ### First API key
 
@@ -288,7 +290,8 @@ Set any of them in `backend/.env` (or as an environment variable) and restart th
 |---|---|---|
 | `DB_PASSWORD` | none, required | Password of the PostgreSQL user `quantumlock` |
 | `MASTER_KEY` | none, required | Encrypts every private key the backend stores (32 random bytes, Base64) |
-| `DB_URL` | `jdbc:postgresql://localhost:5432/quantumlock` | Database to connect to |
+| `DB_URL` | `jdbc:postgresql://127.0.0.1:5432/quantumlock` | Database to connect to |
+| `DB_REQUIRE_AUTH` | `scram-sha-256` | How the backend may log in to PostgreSQL. Change it only for a server that needs no password, such as Homebrew's default (`none`); see [SECURITY.md](SECURITY.md) |
 | `DB_USERNAME` | `quantumlock` | Database user |
 | `PORT` | `8080` | Port the backend listens on |
 | `API_DOCS_ENABLED` | `true` | `false` switches off Swagger UI and the OpenAPI document |
@@ -378,7 +381,7 @@ database. To run it yourself (macOS or Linux; not yet tried on Windows), with a 
 
 ```bash
 cd dashboard && npm ci && npx playwright install chromium && cd ..
-PGHOST=localhost PGUSER=postgres PGPASSWORD=<postgres password> ./e2e/run.sh
+PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=<postgres password> ./e2e/run.sh
 ```
 
 GitHub Actions runs it on Linux and macOS on every pull request that touches the backend, dashboard, database or SDK
