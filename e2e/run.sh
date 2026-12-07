@@ -152,7 +152,7 @@ echo "A wrong API key is refused with 401 and exit code 1"
 log "Key rotation and revocation (KAN-30)"
 # On real PostgreSQL, where the row lock and the audit action check matter: the sample app's ML-KEM key pair is
 # rotated with a 1-day grace period, then its replacement is revoked. The API key goes to curl in a file, never on
-# the command line. The database upgrade script must also be safe to run on a database that already has it, twice.
+# the command line. The database upgrade scripts must also be safe to run on a database that already has them, twice.
 printf 'X-API-Key: %s\n' "$E2E_API_KEY" >"$WORK/api-key-header"
 api() { # method path [json body]; prints the response body, fails on an HTTP error
   curl -fsS -X "$1" -H @"$WORK/api-key-header" -H 'Content-Type: application/json' ${3:+--data "$3"} \
@@ -198,7 +198,9 @@ KEY_IDS="${KEY_IDS%,}"
 echo "Read $(tr ',' '\n' <<<"$KEY_IDS" | grep -c .) key pairs through the API, 2 a page"
 rm -f "$WORK/api-key-header"
 for _ in 1 2; do
-  PGPASSWORD="$DB_PASSWORD" psql -X -q -v ON_ERROR_STOP=1 -U "$APP_PGUSER" -f "$ROOT/database/upgrades/001-revoke-action.sql"
+  for upgrade in 001-revoke-action.sql 002-request-counts.sql; do
+    PGPASSWORD="$DB_PASSWORD" psql -X -q -v ON_ERROR_STOP=1 -U "$APP_PGUSER" -f "$ROOT/database/upgrades/$upgrade"
+  done
 done
 echo "Rotated $SAMPLE_KEY_ID into $REPLACEMENT_ID and revoked the replacement"
 

@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 
-/** The rate limiter's counting, windows, Retry-After values and memory cap, with a test clock (KAN-31). */
+/** The rate limiter's counting, rolling window, Retry-After values and memory cap, with a test clock (KAN-31, KAN-58). */
 class RateLimiterTest {
 
     /** A clock that moves only when told to. */
@@ -50,18 +50,98 @@ class RateLimiterTest {
     private final TestClock clock = new TestClock();
 
     @Test
-    void theLimitIsInclusiveAndTheWaitRunsToTheEndOfTheWindow() {
+    void theLimitIsInclusiveAndTheWaitRunsUntilEnoughEventsAreOlderThanTheWindow() {
         RateLimiter limiter = new RateLimiter(3, Duration.ofMinutes(1), 100, clock);
 
         assertEquals(0, limiter.acquire("a"));
         assertEquals(0, limiter.acquire("a"));
         clock.advance(Duration.ofSeconds(20));
         assertEquals(0, limiter.acquire("a"));
-        assertEquals(40, limiter.acquire("a"), "the fourth in the minute waits until the minute is over");
-        clock.advance(Duration.ofMillis(39_001));
+        // Events are counted by the second they fell in, so the wait runs to the end of the oldest one's second
+        // plus a minute: one second more than its exact time would need, never less.
+        assertEquals(41, limiter.acquire("a"), "the fourth waits until the first two are over a minute old");
+        clock.advance(Duration.ofMillis(40_001));
         assertEquals(1, limiter.acquire("a"), "never less than one second");
         clock.advance(Duration.ofMillis(999));
-        assertEquals(0, limiter.acquire("a"), "a new window starts");
+        assertEquals(0, limiter.acquire("a"), "the first two no longer count");
+        assertEquals(0, limiter.acquire("a"));
+        assertEquals(20, limiter.acquire("a"), "now the one from second 20 has to become a minute old");
+    }
+
+    @Test
+    void thereIsNoMomentAtWhichTheLimitStartsAgain() {
+        // KAN-58. With fixed minutes, 3 events at the end of one minute and 3 at the start of the next all passed:
+        // twice the limit within two seconds.
+        RateLimiter limiter = new RateLimiter(3, Duration.ofMinutes(1), 100, clock);
+        clock.advance(Duration.ofSeconds(59));
+        for (int i = 0; i < 3; i++) {
+            assertEquals(0, limiter.acquire("a"));
+        }
+        clock.advance(Duration.ofSeconds(1));
+        assertEquals(60, limiter.acquire("a"), "the turn of the minute changes nothing");
+        clock.advance(Duration.ofSeconds(59));
+        assertEquals(1, limiter.acquire("a"));
+        clock.advance(Duration.ofSeconds(1));
+        assertEquals(0, limiter.acquire("a"));
+    }
+
+    @Test
+    void noMinuteEverHoldsMoreThanTheLimitWhateverTheTiming() {
+        // Calls at random moments over 20 minutes, for several limits. Afterwards every span of 60 seconds, starting
+        // at each allowed call, must hold at most the limit.
+        java.util.Random random = new java.util.Random(58);
+        for (int limit : new int[] {1, 2, 7, 120}) {
+            TestClock ownClock = new TestClock();
+            RateLimiter limiter = new RateLimiter(limit, Duration.ofMinutes(1), 100, ownClock);
+            List<Long> allowed = new ArrayList<>();
+            int allowedEarlierThanSaid = 0;
+            int refusedAfterTheWait = 0;
+            long notBefore = 0;
+            long promised = Long.MAX_VALUE;
+            for (int i = 0; i < 20_000; i++) {
+                ownClock.advance(Duration.ofMillis(random.nextInt(limit == 120 ? 80 : 4_000)));
+                long now = ownClock.millis();
+                long wait = limiter.acquire("a");
+                if (wait == 0) {
+                    allowed.add(now);
+                    if (now < notBefore) {
+                        allowedEarlierThanSaid++;
+                    }
+                    promised = Long.MAX_VALUE;
+                } else {
+                    assertTrue(wait <= 61, "wait " + wait);
+                    if (now >= promised) {
+                        refusedAfterTheWait++;
+                    }
+                    // The answer is rounded up to whole seconds, so the true wait is at most a second shorter.
+                    notBefore = now + (wait - 1) * 1000;
+                    promised = now + wait * 1000;
+                }
+            }
+            assertTrue(allowed.size() > limit * 10, "the test must allow many calls: " + allowed.size());
+            assertEquals(0, refusedAfterTheWait, "a caller that waits as long as it was told is let through");
+            assertEquals(0, allowedEarlierThanSaid, "the wait is not longer than it has to be");
+            for (int from = 0; from < allowed.size(); from++) {
+                int inWindow = 0;
+                for (int i = from; i < allowed.size() && allowed.get(i) < allowed.get(from) + 60_000; i++) {
+                    inWindow++;
+                }
+                assertTrue(inWindow <= limit, inWindow + " calls in one minute with limit " + limit);
+            }
+        }
+    }
+
+    @Test
+    void theWaitIsNeverLongerThanNeededByMoreThanOneSecond() {
+        RateLimiter limiter = new RateLimiter(1, Duration.ofMinutes(1), 100, clock);
+        clock.advance(Duration.ofMillis(999));
+        assertEquals(0, limiter.acquire("a"));
+        clock.advance(Duration.ofMillis(1));
+        assertEquals(60, limiter.acquire("a"));
+        clock.advance(Duration.ofMillis(59_999));
+        assertEquals(1, limiter.acquire("a"), "a minute after the event, still within its second's extra");
+        clock.advance(Duration.ofMillis(1));
+        assertEquals(0, limiter.acquire("a"), "one second later it is allowed");
     }
 
     @Test
@@ -71,7 +151,7 @@ class RateLimiterTest {
         for (int i = 0; i < 50; i++) {
             limiter.acquire("a");
         }
-        clock.advance(Duration.ofMinutes(1));
+        clock.advance(Duration.ofSeconds(61));
         assertEquals(0, limiter.acquire("a"));
     }
 
@@ -93,10 +173,12 @@ class RateLimiterTest {
         assertEquals(0, limiter.waitSeconds("10.0.0.1"), "checking counts nothing");
         assertEquals(0, limiter.waitSeconds("10.0.0.1"));
         assertTrue(limiter.record("10.0.0.1"), "this failure reached the limit");
-        assertEquals(60, limiter.waitSeconds("10.0.0.1"));
+        assertEquals(61, limiter.waitSeconds("10.0.0.1"));
         assertFalse(limiter.record("10.0.0.1"), "reported once per window");
-        clock.advance(Duration.ofMinutes(1));
+        clock.advance(Duration.ofSeconds(61));
         assertEquals(0, limiter.waitSeconds("10.0.0.1"));
+        assertFalse(limiter.record("10.0.0.1"));
+        assertTrue(limiter.record("10.0.0.1"), "reported again once the earlier report is over a minute old");
     }
 
     @Test
@@ -106,14 +188,16 @@ class RateLimiterTest {
             assertEquals(0, limiter.acquire(key));
         }
 
-        assertEquals(60, limiter.acquire("d"), "a made-up key cannot push out the ones being counted");
-        assertEquals(60, limiter.waitSeconds("e"));
+        assertEquals(61, limiter.acquire("d"), "a made-up key cannot push out the ones being counted");
+        assertEquals(61, limiter.waitSeconds("e"));
         assertFalse(limiter.record("f"));
         assertEquals(3, limiter.size());
         assertEquals(0, limiter.acquire("a"), "keys already tracked carry on");
 
-        clock.advance(Duration.ofMinutes(1));
-        assertEquals(0, limiter.acquire("d"), "finished windows make room");
+        clock.advance(Duration.ofSeconds(60));
+        assertEquals(61, limiter.acquire("d"), "their events still count");
+        clock.advance(Duration.ofSeconds(1));
+        assertEquals(0, limiter.acquire("d"), "keys with nothing left to count make room");
         assertEquals(1, limiter.size());
     }
 

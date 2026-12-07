@@ -88,8 +88,11 @@ quantumlock:
     max-request-bytes: ${MAX_REQUEST_BYTES:65536}
   rate-limit:
     # Over a limit the API answers 429 {"error":"rate_limited"} with a Retry-After header (KAN-31).
-    # Requests one team may make in a minute, all its API keys together (KAN-54):
+    # Requests one team may make in any 60 seconds and in any 24 hours, all its API keys together (KAN-54, KAN-58).
+    # Counted in the database (table request_counts), so a restart does not start them again.
     requests-per-minute: ${RATE_LIMIT_PER_MINUTE:120}
-    # Failed API-key checks one client address may cause in a minute. After that the address's failed checks
-    # get 429 until the minute is over. A valid key is never refused because of its address (KAN-36).
+    requests-per-day: ${RATE_LIMIT_PER_DAY:20000}
+    # Failed API-key checks one client address may cause in any 60 seconds. After that the address's failed checks
+    # get 429 until enough of them are over a minute old. A valid key is never refused because of its address
+    # (KAN-36). Counted in memory.
     failed-checks-per-minute: ${RATE_LIMIT_FAILED_CHECKS_PER_MINUTE:20}

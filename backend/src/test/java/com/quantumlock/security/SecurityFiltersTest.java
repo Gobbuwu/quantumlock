@@ -2,17 +2,30 @@ package com.quantumlock.security;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
+import com.quantumlock.auth.ApiKeyService;
+import com.quantumlock.auth.ApiKeys;
+import com.quantumlock.auth.Caller;
 import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletInputStream;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 
 /**
  * Unit tests for the decisions the security filters make. Plain JUnit, no Spring context.
@@ -226,5 +239,58 @@ class SecurityFiltersTest {
                 "/v3/api-docs/a/b", "/", "", "/actuator"}) {
             assertFalse(ApiKeyAuthFilter.isPublicPath(path), path);
         }
+    }
+
+    // ---- Counting requests (KAN-58) ----
+
+    @Test
+    void aRequestThatCannotBeCountedIsRefusedAndRunsNothing() throws Exception {
+        // For example the database stops between the key check and the count. Letting the request through would
+        // switch the rate limit off exactly when the database is in trouble.
+        Caller caller = new Caller(UUID.randomUUID(), UUID.randomUUID());
+        ApiKeyService apiKeys = mock(ApiKeyService.class);
+        when(apiKeys.authenticate("the-key")).thenReturn(Optional.of(caller));
+        TeamLimit broken = team -> {
+            throw new IllegalStateException("SELECT ... FROM request_counts failed");
+        };
+        RateLimiter failedChecks = new RateLimiter(20, Duration.ofMinutes(1), 10, Clock.systemUTC());
+        ApiKeyAuthFilter filter = new ApiKeyAuthFilter(apiKeys, failedChecks, broken, LOCAL::isAllowed);
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/keys");
+        request.addHeader(ApiKeys.HEADER, "the-key");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+
+        filter.doFilter(request, response, chain);
+
+        assertEquals(503, response.getStatus());
+        assertEquals("{\"error\":\"service_unavailable\"}", response.getContentAsString());
+        assertNull(chain.getRequest(), "the request must not reach a controller");
+        assertNull(request.getAttribute(ApiKeyAuthFilter.CALLER_ATTRIBUTE));
+        assertEquals(0, failedChecks.size(), "a valid key is not a failed check");
+    }
+
+    @Test
+    void aTeamOverItsLimitGetsTheWaitAndRunsNothing() throws Exception {
+        Caller caller = new Caller(UUID.randomUUID(), UUID.randomUUID());
+        ApiKeyService apiKeys = mock(ApiKeyService.class);
+        when(apiKeys.authenticate("the-key")).thenReturn(Optional.of(caller));
+        List<UUID> asked = new ArrayList<>();
+        TeamLimit overLimit = team -> {
+            asked.add(team);
+            return 3_600;
+        };
+        ApiKeyAuthFilter filter = new ApiKeyAuthFilter(apiKeys,
+                new RateLimiter(20, Duration.ofMinutes(1), 10, Clock.systemUTC()), overLimit, LOCAL::isAllowed);
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/keys");
+        request.addHeader(ApiKeys.HEADER, "the-key");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+
+        filter.doFilter(request, response, chain);
+
+        assertEquals(429, response.getStatus());
+        assertEquals("3600", response.getHeader("Retry-After"));
+        assertEquals(List.of(caller.accountId()), asked, "counted for the team of the key, once");
+        assertNull(chain.getRequest());
     }
 }

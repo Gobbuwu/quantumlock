@@ -1,7 +1,8 @@
 # Database (task 2.2, KAN-12)
 
-- `schema.sql`: the accounts, api_keys, key_pairs and audit_logs tables from the RRD ER diagram.
-  The header of the file lists where it differs from the diagram and why.
+- `schema.sql`: the accounts, api_keys, key_pairs and audit_logs tables from the RRD ER diagram, and the
+  request_counts table of the rate limits (KAN-58). The header of the file lists where it differs from the diagram
+  and why.
 - `seed.sql`: demo data (two made-up teams). Key pairs are created through the API instead, because their
   private keys must be encrypted with your own `MASTER_KEY`.
 
@@ -25,13 +26,18 @@ PostgreSQL admin user (or the database owner):
 
 ```
 psql -h localhost -U postgres -d quantumlock -v ON_ERROR_STOP=1 -f database/upgrades/001-revoke-action.sql
+psql -h localhost -U postgres -d quantumlock -v ON_ERROR_STOP=1 -f database/upgrades/002-request-counts.sql
 ```
 
 | Script | Needed by databases created before | What it does |
 |---|---|---|
 | `001-revoke-action.sql` | Nov 23, 2026 (KAN-30) | lets the audit log record key revocations (`revoke`) |
+| `002-request-counts.sql` | Dec 7, 2026 (KAN-58) | adds the `request_counts` table, where the rate limits are counted |
 
-Without it, revoking a key pair fails with 500 `operation_failed` and changes nothing. Everything else keeps working.
+Without 001, revoking a key pair fails with 500 `operation_failed` and changes nothing. Everything else keeps working.
+Without 002 the backend does not start: it stops with a message that names the script. A database made by
+`demo/setup` can also be made new instead, with `demo/remove` and then `demo/setup` (this deletes its key pairs and
+API keys).
 
 Security rules for these scripts (details in [SECURITY.md](../SECURITY.md)):
 

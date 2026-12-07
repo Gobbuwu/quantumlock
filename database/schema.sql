@@ -62,3 +62,15 @@ CREATE TABLE audit_logs (
 
 CREATE INDEX idx_audit_logs_account_time ON audit_logs (account_id, created_at);
 CREATE INDEX idx_audit_logs_key_pair ON audit_logs (key_pair_id);
+
+-- How many requests a team made in one slot of time, for the rate limits (KAN-58). A slot is the Unix time divided
+-- by slot_seconds: 1 for the limit per minute, 3600 for the limit per day. Kept here and not in memory, so a
+-- restart of the backend does not give a team a new allowance. The backend deletes a team's old slots on its next
+-- request, so a team never has more than 61 one-second rows and 25 one-hour rows.
+CREATE TABLE request_counts (
+    account_id    UUID     NOT NULL REFERENCES accounts (account_id),
+    slot_seconds  INTEGER  NOT NULL CHECK (slot_seconds IN (1, 3600)),
+    slot          BIGINT   NOT NULL,
+    requests      INTEGER  NOT NULL CHECK (requests > 0),
+    PRIMARY KEY (account_id, slot_seconds, slot)
+);

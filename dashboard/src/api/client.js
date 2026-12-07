@@ -100,6 +100,17 @@ function retryAfter(response) {
   return value && /^\d{1,6}$/.test(value) ? Number(value) : null
 }
 
+/**
+ * The wait the API asked for, in words. Up to about a minute after the limit per minute, and up to 25 hours after
+ * the limit per day (KAN-58), so long waits are given in minutes or hours, rounded up.
+ */
+function waitInWords(seconds) {
+  if (!seconds) return 'in a minute'
+  if (seconds <= 120) return `in ${seconds} second${seconds === 1 ? '' : 's'}`
+  if (seconds <= 7200) return `in about ${Math.ceil(seconds / 60)} minutes`
+  return `in about ${Math.ceil(seconds / 3600)} hours`
+}
+
 /** Turns an error into a sentence that says what happened and what to do about it. */
 export function describeError(error) {
   switch (error?.code) {
@@ -112,9 +123,7 @@ export function describeError(error) {
     case 'key_generation_failed':
       return 'The key pair could not be generated, and nothing was saved. Try again.'
     case 'rate_limited': {
-      const wait = error.retryAfterSeconds
-      const when = wait ? `in ${wait} second${wait === 1 ? '' : 's'}` : 'in a minute'
-      return `Too many requests in the last minute. Nothing was done. Try again ${when}.`
+      return `Too many requests. Nothing was done. Try again ${waitInWords(error.retryAfterSeconds)}.`
     }
     case 'key_not_active':
       return 'This key pair no longer allows that. A rotated key pair can only verify or decapsulate until its grace period ends, and a revoked one nothing. Reload the list to see its state.'

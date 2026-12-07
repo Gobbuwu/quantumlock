@@ -103,6 +103,14 @@ describe('describeError', () => {
     expect(describeError({ code: 'rate_limited', retryAfterSeconds: 42 })).toMatch(/Try again in 42 seconds/)
     expect(describeError({ code: 'rate_limited', retryAfterSeconds: 1 })).toMatch(/in 1 second\./)
     expect(describeError({ code: 'rate_limited', retryAfterSeconds: null })).toMatch(/in a minute/)
+    expect(describeError({ code: 'rate_limited', retryAfterSeconds: 61 })).toMatch(/in 61 seconds\./)
+  })
+
+  it('gives a long wait, after the limit per day, in minutes or hours', () => {
+    expect(describeError({ code: 'rate_limited', retryAfterSeconds: 121 })).toMatch(/Try again in about 3 minutes\./)
+    expect(describeError({ code: 'rate_limited', retryAfterSeconds: 7200 })).toMatch(/in about 120 minutes\./)
+    expect(describeError({ code: 'rate_limited', retryAfterSeconds: 7201 })).toMatch(/in about 3 hours\./)
+    expect(describeError({ code: 'rate_limited', retryAfterSeconds: 90000 })).toMatch(/in about 25 hours\./)
   })
 })
 
