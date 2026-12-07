@@ -31,9 +31,22 @@ function Test-Url([string]$Url) {
     catch { return $false }
 }
 
-function Wait-Url([string]$Url, [int]$Seconds, $Process, [string[]]$Logs) {
+# True when the log file contains the text. The file stays open for writing by the process that fills it.
+function Test-LogHas([string]$Path, [string]$Text) {
+    try {
+        $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+        try { return (New-Object IO.StreamReader($stream)).ReadToEnd().Contains($Text) }
+        finally { $stream.Dispose() }
+    }
+    catch { return $false }
+}
+
+# Another program could take the port after the check above, while the build runs, and answer the URL in our place.
+# So the URL counts only once our own process has written, in its own log ($Logs[0]), that it listens on that port:
+# it cannot have done so if the port was taken (KAN-53).
+function Wait-Url([string]$Url, [string]$ReadyLine, [int]$Seconds, $Process, [string[]]$Logs) {
     for ($i = 0; $i -lt $Seconds; $i++) {
-        if (Test-Url $Url) { return }
+        if ((Test-LogHas $Logs[0] $ReadyLine) -and (Test-Url $Url) -and -not $Process.HasExited) { return }
         if ($Process.HasExited) {
             foreach ($log in $Logs) { Show-LogTail $log }
             Fail 'It stopped while starting.'
@@ -99,15 +112,17 @@ try {
     # Started from demo\.run so the backend reads no .env file of its own, only the settings above.
     $backend = Start-Process -FilePath $java -ArgumentList @('-jar', "`"$jar`"") -WorkingDirectory $RunDir -NoNewWindow -PassThru `
         -RedirectStandardOutput $backendLog -RedirectStandardError $backendErr
-    Wait-Url "http://127.0.0.1:$backendPort/api/v1/health" 90 $backend @($backendLog, $backendErr)
+    Wait-Url "http://127.0.0.1:$backendPort/api/v1/health" "Tomcat started on port $backendPort " 90 $backend @($backendLog, $backendErr)
     Write-Host 'Backend is up.'
     $dashboardLog = Join-Path $RunDir 'dashboard.log'
     $dashboardErr = Join-Path $RunDir 'dashboard-errors.log'
     Set-TempEnv 'QL_API_TARGET' "http://127.0.0.1:$backendPort"
+    # Keeps Vite from coloring the port in its log (it does on GitHub Actions), so Wait-Url finds the address there.
+    Set-TempEnv 'NO_COLOR' '1'
     # Node runs Vite directly, so $dashboard is the server itself and stopping it stops the dashboard.
     $dashboard = Start-Process -FilePath $node -ArgumentList @('node_modules/vite/bin/vite.js', 'preview') -WorkingDirectory $dashboardDir `
         -NoNewWindow -PassThru -RedirectStandardOutput $dashboardLog -RedirectStandardError $dashboardErr
-    Wait-Url "http://127.0.0.1:$dashboardPort/" 60 $dashboard @($dashboardLog, $dashboardErr)
+    Wait-Url "http://127.0.0.1:$dashboardPort/" "http://127.0.0.1:$dashboardPort/" 60 $dashboard @($dashboardLog, $dashboardErr)
 
     Write-Host ''
     Write-Host 'QuantumLock is running.'
