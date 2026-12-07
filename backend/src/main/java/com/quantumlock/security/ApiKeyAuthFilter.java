@@ -34,7 +34,8 @@ import org.slf4j.LoggerFactory;
  *   <li>The key is never logged.</li>
  *   <li>Cross-site requests from a browser (KAN-36) get 403 before the key is checked and are not counted as
  *       failures, so a hostile web page cannot use up the failure limit of the computer it runs on.</li>
- *   <li>Rate limits (KAN-31, KAN-36): a valid key gets 429 once it has made too many requests in a minute.
+ *   <li>Rate limits (KAN-31, KAN-36, KAN-58): a valid key gets 429 once its team has made too many requests in
+ *       the last minute or the last day ({@link TeamRequestLimits}).
  *       An address with too many failed key checks in a minute gets 429 for its failed checks, but a valid key
  *       is always checked first and never refused because of its address: every local client shares
  *       127.0.0.1, so one misbehaving program must not lock out the others. The address is the connection's
@@ -60,14 +61,14 @@ public final class ApiKeyAuthFilter implements Filter {
 
     private final ApiKeyService apiKeys;
     private final RateLimiter failedChecksPerAddress;
-    private final RateLimiter requestsPerTeam;
+    private final TeamLimit requestsPerTeam;
     private final Predicate<String> allowedHost;
 
     /**
      * @param allowedHost true for a host name the API answers to (the Host allow list); an Origin header must name
      *                    one of them
      */
-    public ApiKeyAuthFilter(ApiKeyService apiKeys, RateLimiter failedChecksPerAddress, RateLimiter requestsPerTeam,
+    public ApiKeyAuthFilter(ApiKeyService apiKeys, RateLimiter failedChecksPerAddress, TeamLimit requestsPerTeam,
             Predicate<String> allowedHost) {
         this.apiKeys = apiKeys;
         this.failedChecksPerAddress = failedChecksPerAddress;
@@ -118,7 +119,15 @@ public final class ApiKeyAuthFilter implements Filter {
         }
         // Counted per team, not per key: a team can create new keys, so a limit per key could be multiplied, and a
         // stream of new keys could fill the limiter's table and lock out every other team (KAN-54).
-        long wait = requestsPerTeam.acquire(caller.get().accountId().toString());
+        long wait;
+        try {
+            wait = requestsPerTeam.acquire(caller.get().accountId());
+        } catch (RuntimeException e) {
+            // A request that cannot be counted is refused: a database fault must not switch the limit off.
+            log.error("Counting the request failed ({})", e.getClass().getSimpleName());
+            Rejections.write(httpResponse, HttpServletResponse.SC_SERVICE_UNAVAILABLE, "service_unavailable");
+            return;
+        }
         if (wait > 0) {
             Rejections.tooManyRequests(httpResponse, wait);
             return;

@@ -36,7 +36,7 @@ own computer only (no TLS yet). That is the default and it is enforced by the se
 | A retired or compromised key pair stays in use | Rotation replaces a key pair: the old one can only decapsulate and verify, and only until its grace period ends (default 7 days, at most 90). Revocation stops a key pair at once and for good. Every operation checks the state first, and a refused one gets 400 `key_not_active` and is audited. Status changes lock the row, so two at the same moment run one after the other | `KeyPairAccess`, `KeyService`, `KeyPairStore` |
 | Loosely typed input changes meaning | Number fields take JSON numbers only and whole ones: `"7"`, `7.5` and `true` are refused with 400, not turned into 7 | `spring.jackson.*` in `application.yml` |
 | An application using the SDK leaks its API key or a shared secret | The Java SDK sends the key in the `X-API-Key` header only, refuses plain `http://` except on the same computer, never follows redirects, times out every call and checks every answer strictly. The key and secrets never appear in `toString()`, exception messages or logs, and `SharedSecret` can be wiped | `sdk/quantumlock-client` |
-| Floods of requests or API-key guessing | Each team may make 120 requests per minute, all its API keys together, so creating new keys brings no new requests and creating a key counts as a request (KAN-54). A client address that fails the API-key check 20 times in a minute gets 429 for its failed checks for the rest of that minute, but a valid key is always checked first and never refused because of its address: every local program shares 127.0.0.1, so one of them must not lock out the others (KAN-36). A key carries 256 random bits, so guessing stays impractical without a lock. Both get 429 `rate_limited` with `Retry-After`, before any other work. Counting uses the connection's address only, never a forwarding header. At most 10,000 teams and 10,000 addresses are tracked: when a table is full, new ones are refused until a minute has passed, so a flood cannot use up memory. Both limits are settings (`RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_FAILED_CHECKS_PER_MINUTE`) | `RateLimiter`, `ApiKeyAuthFilter` |
+| Floods of requests or API-key guessing | Each team may make 120 requests in any 60 seconds and 20,000 in any 24 hours, all its API keys together, so creating new keys brings no new requests and creating a key counts as a request (KAN-54). The windows roll, so there is no turn of the minute at which a limit starts again, and the team counts are rows of the `request_counts` table, so a restart does not start them again and they need no table in memory that could fill up (KAN-58). Each count is decided with the team's account row locked, a refused request is not counted, and a request that cannot be counted (the database fails) is refused with 503. A client address that fails the API-key check 20 times in 60 seconds gets 429 for its failed checks until enough of them are over a minute old, but a valid key is always checked first and never refused because of its address: every local program shares 127.0.0.1, so one of them must not lock out the others (KAN-36). A key carries 256 random bits, so guessing stays impractical without a lock. Both get 429 `rate_limited` with `Retry-After`, before any other work. Counting uses the connection's address only, never a forwarding header. Failed checks are counted in memory on purpose, so that a caller without a key can never cause a database write. At most 10,000 addresses are tracked: when the table is full, new ones are refused until a minute has passed, so a flood cannot use up memory. A team has at most 86 count rows, whatever its limits. The limits are settings (`RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_PER_DAY`, `RATE_LIMIT_FAILED_CHECKS_PER_MINUTE`) | `RollingWindow`, `TeamRequestLimits`, `RateLimiter`, `ApiKeyAuthFilter` |
 | One API key creates API keys without end | A team can have at most `API_KEYS_MAX_ACTIVE` keys that are not revoked (default 10, 1 to 1000). Creating one more gets 409 `api_key_limit_reached` and creates nothing. The count and the insert run with the team's account row locked, so requests at the same moment cannot both pass. Only the `issue-api-key` command skips the cap (KAN-46) | `ApiKeyService`, `ApiKeySettings` |
 | The API key shows on screen, in a screenshot or in a saved log | Demo setup shows a new key masked (`ql_test_...` and the last four characters) and prints it in full only when the person presses S or passes `--show-key`. C copies it: on Windows the copy is marked so it stays out of clipboard history and is not synced to other devices, and Enter clears the clipboard if it still holds the key. The key reaches a clipboard tool through standard input only, never a command line or a file. Without a terminal, setup stops before it changes anything. The dashboard's key field stays masked unless Show is pressed, hides again when the form is sent and is not a password field, so browsers do not offer to save the key | `demo/common.ps1`, `demo/common.sh`, `ApiKeyForm` |
 | Another account on the computer reads the demo's secrets | Setup creates `backend/.env` already restricted to the current user (mode 600, or on Windows an ACL for the current user only with nothing inherited), as part of creating it, and never over an existing file. Database passwords reach psql through its environment (`\getenv`), never its command line, where other users could see them in the process list | `demo/common.ps1`, `demo/setup.sh`, `e2e/run.sh` |
@@ -61,8 +61,13 @@ own computer only (no TLS yet). That is the default and it is enforced by the se
   probes for developer and configuration paths, and checks for leaked versions or stack traces.
 - `SecurityFiltersTest` tests the decisions inside the filters, including a 5 MB body that must be cut off
   after 64 KB plus one byte.
-- `RateLimiterTest` checks the counting with a fake clock: the exact limit, the wait, refused events not counted,
-  the memory cap and exactly 100 allowed out of 800 calls from 8 threads. `RateLimitTest` checks the limits through
+- `RateLimiterTest` checks the counting with a fake clock: the exact limit, the wait, no second allowance at the turn
+  of a minute, 20,000 calls at random moments with never more than the limit in any 60 seconds, refused events not
+  counted, the memory cap and exactly 100 allowed out of 800 calls from 8 threads. `TeamRequestLimitsTest` checks the
+  same for the team counts in the database, and also that a restart gives no new allowance, the limit per day, that
+  old rows are deleted and exactly 50 allowed out of 160 calls from 8 threads. `DailyRateLimitTest` checks the limit
+  per day through the API, and `SecurityFiltersTest` that a request that cannot be counted gets 503 and runs
+  nothing. `RateLimitTest` checks the limits through
   the API: 429 with `Retry-After`, no work done for a refused request, one limit shared by all keys of a team, other
   teams unaffected, no new requests from newly created keys, a blocked address that still accepts a valid key, cross-site requests refused without counting,
   forwarding headers ignored and the health check never limited.
@@ -84,15 +89,22 @@ Nothing here makes the application impossible to attack. These gaps are known an
   and Linux a clipboard manager may keep a copy, because there is no common way to mark it private; the PowerShell
   script therefore offers C on Windows only. The backend's own `issue-api-key` command, used when setting up by
   hand, still prints the key in full.
-- **Rate limits live in memory, per backend.** They restart at zero when the backend restarts, and two backends
-  would each count separately. The windows are fixed minutes, so a client can make up to twice the limit across the
-  turn of a minute. Behind a reverse proxy every client has the proxy's address: the proxy must then do the
-  per-address limiting, or `RATE_LIMIT_FAILED_CHECKS_PER_MINUTE` must be raised.
+- **The failed-check limit lives in memory, per backend.** It restarts at zero when the backend restarts, and two
+  backends would each count separately. That is deliberate: storing it would let a caller without a key cause
+  database writes. A restart needs access to the computer, and guessing a key stays impractical without the limit
+  (256 random bits). Behind a reverse proxy every client has the proxy's address: the proxy must then do the
+  per-address limiting, or `RATE_LIMIT_FAILED_CHECKS_PER_MINUTE` must be raised. The team limits are in the
+  database and are not affected (KAN-58).
+- **The limits count by the second and by the hour.** A request is remembered by the second (limit per minute) or
+  the hour (limit per day) it fell in, so a team can be made to wait up to one second, or one hour, longer than its
+  exact times would need. It is never allowed one request too many.
+- **Every request with a valid key writes to the database** (its count), also a read. Fine on one computer; a busy
+  hosted version would keep these counts in a store built for it.
 - **No storage quota per team.** A team may keep as many key pairs as it likes, and every operation adds an audit row.
-  The rate limit slows growth to `RATE_LIMIT_PER_MINUTE` rows a minute per team, but nothing caps the total. Fine on
+  The rate limits slow growth to `RATE_LIMIT_PER_DAY` rows a day per team, but nothing caps the total. Fine on
   one computer; a hosted version needs a quota per team and a retention rule for the audit log.
 - All API keys of a team share its rate limit, so one busy program, or a stolen key, can use up the team's requests
-  for the rest of the minute, including the request that would revoke the stolen key. Other teams are not affected.
+  for the next minute, or the next day, including the request that would revoke the stolen key. Other teams are not affected.
   The `revoke-api-keys` command revokes all of a team's keys without the API, and `issue-api-key` then gives a new
   one; both need the same access to the computer as running the backend.
 - Audit row ids are one sequence for all teams, so the gap between two of a team's ids shows roughly how much

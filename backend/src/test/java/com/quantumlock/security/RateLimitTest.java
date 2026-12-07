@@ -1,5 +1,7 @@
 package com.quantumlock.security;
 
+import static org.hamcrest.Matchers.anyOf;
+import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -27,7 +29,8 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 /**
  * The rate limits through the real filter chain (KAN-31), with small limits: 5 requests per team and 3 failed
  * key checks per address in a minute. Each test uses its own client address and team, so they do not interfere.
- * Window ends and Retry-After values are tested with a test clock in {@link RateLimiterTest}.
+ * Window ends and Retry-After values are tested with a test clock in {@link RateLimiterTest} and
+ * {@link TeamRequestLimitsTest}.
  */
 @SpringBootTest(properties = {
     "quantumlock.rate-limit.requests-per-minute=5",
@@ -58,7 +61,8 @@ class RateLimitTest {
         mockMvc.perform(from("10.0.1.1", get("/api/v1/keys")).header(ApiKeys.HEADER, key))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(content().json("{\"error\":\"rate_limited\"}", true))
-                .andExpect(header().string("Retry-After", "60"))
+                // 60 or 61: until the second of the oldest request is over a minute old (exact values: RateLimiterTest).
+                .andExpect(header().string("Retry-After", anyOf(is("60"), is("61"))))
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"));
     }
 

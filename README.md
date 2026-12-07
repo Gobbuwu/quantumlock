@@ -160,12 +160,18 @@ psql -h localhost -U quantumlock -d quantumlock -f database/seed.sql
 ```
 
 > [!NOTE]
-> **Already have a database from before Nov 23, 2026?** Run the upgrade script once, as the PostgreSQL admin user, so
-> the audit log accepts key revocations (KAN-30). It is safe to run again:
+> **Already have a database from before Dec 7, 2026?** Run the upgrade scripts once, as the PostgreSQL admin user.
+> The first lets the audit log accept key revocations (KAN-30, for databases from before Nov 23). The second adds the
+> table where the rate limits are counted (KAN-58): without it the backend stops at startup with a message that names
+> the script. Both are safe to run again:
 >
 > ```bash
 > psql -h localhost -U postgres -d quantumlock -v ON_ERROR_STOP=1 -f database/upgrades/001-revoke-action.sql
+> psql -h localhost -U postgres -d quantumlock -v ON_ERROR_STOP=1 -f database/upgrades/002-request-counts.sql
 > ```
+>
+> A database made by the demo setup can be made new instead: `demo/remove`, then `demo/setup` (this deletes its key
+> pairs and API keys).
 
 ## 2. Set the password and the master key (once)
 
@@ -302,8 +308,9 @@ Set any of them in `backend/.env` (or as an environment variable) and restart th
 | `MAX_REQUEST_BYTES` | `65536` | Largest request body in bytes; larger requests get 413 |
 | `ROTATION_GRACE_DAYS` | `7` | Days a rotated key pair can still decapsulate and verify when the caller does not say (0 to 3650) |
 | `ROTATION_MAX_GRACE_DAYS` | `90` | The most a caller may ask for (0 to 3650) |
-| `RATE_LIMIT_PER_MINUTE` | `120` | Requests one team may make in a minute, all its API keys together (1 to 1000000) |
-| `RATE_LIMIT_FAILED_CHECKS_PER_MINUTE` | `20` | Failed API-key checks one client address may cause in a minute (1 to 1000000) |
+| `RATE_LIMIT_PER_MINUTE` | `120` | Requests one team may make in any 60 seconds, all its API keys together (1 to 1000000) |
+| `RATE_LIMIT_PER_DAY` | `20000` | Requests one team may make in any 24 hours, all its API keys together (1 to 1000000000) |
+| `RATE_LIMIT_FAILED_CHECKS_PER_MINUTE` | `20` | Failed API-key checks one client address may cause in any 60 seconds (1 to 1000000) |
 | `API_KEYS_MAX_ACTIVE` | `10` | API keys a team may have that are not revoked (1 to 1000); creating one more gets 409 |
 | `SERVER_ADDRESS` | `127.0.0.1` | Leave alone unless you know why you are changing it (see [SECURITY.md](SECURITY.md)) |
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1` | Leave alone unless you know why you are changing it (see [SECURITY.md](SECURITY.md)) |
@@ -312,16 +319,21 @@ Set any of them in `backend/.env` (or as an environment variable) and restart th
 
 Requests are rate limited:
 
-- Each team may make 120 requests per minute, all its API keys together (`RATE_LIMIT_PER_MINUTE`).
-- A client address that fails the API-key check 20 times in a minute (`RATE_LIMIT_FAILED_CHECKS_PER_MINUTE`) gets
-  429 for its failed checks for the rest of that minute; a valid key is never refused because of its address.
-- Both answers are 429 `{"error": "rate_limited"}` with a `Retry-After` header that gives the seconds to wait.
+- Each team may make 120 requests in any 60 seconds (`RATE_LIMIT_PER_MINUTE`) and 20,000 in any 24 hours
+  (`RATE_LIMIT_PER_DAY`), all its API keys together. These counts are kept in the database, so restarting the
+  backend does not start them again.
+- A client address that fails the API-key check 20 times in 60 seconds (`RATE_LIMIT_FAILED_CHECKS_PER_MINUTE`) gets
+  429 for its failed checks until enough of them are over a minute old; a valid key is never refused because of its
+  address.
+- The windows roll: there is no turn of the minute or of the day at which a limit starts again.
+- Every such answer is 429 `{"error": "rate_limited"}` with a `Retry-After` header that gives the seconds to wait.
+  After the limit per day that can be up to 25 hours.
 - A request that a browser marks as coming from another web site gets 403 `{"error": "cross_site_request"}` and
   does not count as a failed check.
 - A refused request does nothing and is not audited.
 - The health check and the API docs are not limited.
 
-Set either value in `backend/.env` (1 to 1000000) and restart the backend to change it.
+Set any of the three values in `backend/.env` (ranges in the table above) and restart the backend to change it.
 
 ## 4. Run the tests
 
@@ -356,8 +368,10 @@ The Java SDK in `sdk/` has its own tests and CI. See [sdk/README.md](sdk/README.
 - attacks over real HTTP against the running application: forged Host header, oversized body, TRACE,
   path tricks, information leaks (`ApiSecurityTest`)
 - the decisions inside the security filters (`SecurityFiltersTest`) and the secure defaults in `application.yml` (`SecureDefaultsTest`)
-- rate limiting: the counting itself, including a memory cap and 8 threads at once (`RateLimiterTest`), and through
-  the API the 429 answer, per-key and per-address limits, that a valid key is never locked out, that cross-site
+- rate limiting: the counting itself, including the rolling window, a memory cap and 8 threads at once
+  (`RateLimiterTest`), the team limits kept in the database, including a restart, the limit per day and requests at
+  the same moment (`TeamRequestLimitsTest`, `DailyRateLimitTest`), and through
+  the API the 429 answer, per-team and per-address limits, that a valid key is never locked out, that cross-site
   requests get 403 without counting, that a refused request does nothing and that forwarding
   headers cannot dodge the limit (`RateLimitTest`), and that out-of-range settings are refused (`RateLimitSettingsTest`)
 - ML-KEM-1024 key generation, encapsulation and decapsulation against NIST's own FIPS 203 test vectors, run

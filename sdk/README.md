@@ -114,8 +114,8 @@ Every failed call throws a subclass of `QuantumLockException`:
 | `QuantumLockTransportException` | The API could not be reached or the call timed out. Retrying may help. | backend not running |
 | `QuantumLockResponseException` | The answer was not what QuantumLock sends: a redirect, a missing field, a value of the wrong length, another key pair's id or a body over 16 MiB. | a proxy answering instead of the API |
 
-429 `rate_limited` means the API key made too many calls this minute (120 by default) or this computer failed
-the API-key check too often. Nothing was done, so the call can simply be repeated after `retryAfterSeconds()`:
+429 `rate_limited` means the team's API keys together made too many calls in the last minute (120 by default) or
+the last 24 hours (20,000 by default), or this computer failed the API-key check too often. Nothing was done, so the call can simply be repeated after `retryAfterSeconds()`:
 
 ```java
 } catch (QuantumLockApiException e) {
