@@ -19,6 +19,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+        # tls: the same test with TLS on this computer (KAN-59), see e2e/run.sh.
+        mode: [http, tls]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -61,5 +63,5 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
 
-      - name: End-to-end test
-        run: ./e2e/run.sh
+      - name: End-to-end test (${{ matrix.mode }})
+        run: ./e2e/run.sh ${{ matrix.mode == 'tls' && '--tls' || '' }}

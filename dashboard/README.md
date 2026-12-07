@@ -65,7 +65,7 @@ so the content security policy is unchanged.
 ## Test and build
 
 ```bash
-npm test          # Vitest, 154 tests: the API client, the key list and its pages, the key actions, the key exchange, the audit log and its CSV export, the lock-on cursor, the decrypting labels and page transitions
+npm test          # Vitest, 161 tests: the connection settings (TLS), the API client, the key list and its pages, the key actions, the key exchange, the audit log and its CSV export, the lock-on cursor, the decrypting labels and page transitions
 npm run build     # production files in dist/
 npm run preview   # serves dist/ on http://127.0.0.1:4173 with the content security policy
 ```
@@ -99,6 +99,11 @@ the page never scrolls sideways, down to 320 px. Fonts: Schibsted Grotesk and Ma
   does not offer to save it as a login. If you tick "Remember until this browser tab is closed", it is also kept in the tab's `sessionStorage`, which the browser deletes when the tab closes. It is
   never put in `localStorage`, a cookie, the URL, the source code or a committed file.
 - The key travels in the `X-API-Key` header, through Vite's proxy on this computer only.
+- TLS on this computer (KAN-59, set by the demo's start script when the demo was set up with TLS): with `QL_API_CA`
+  (the backend's certificate file) and `QL_API_TARGET=https://...` the proxy talks to the backend over TLS 1.3 and
+  trusts that certificate only, no certificate authority. With `QL_TLS_CERTIFICATE` and `QL_TLS_PRIVATE_KEY`,
+  `npm run preview` serves the dashboard itself over HTTPS (TLS 1.3 only). The check of the server's certificate is
+  never switched off, and a private key file is never accepted as a certificate.
 - The production build (`npm run build`, then `npm run preview`) is served with a strict content security policy
   and other security headers, set in `vite.config.js`: script, styles, fonts, the icon and the `/api` calls may
   only come from the dashboard's own address, no inline script runs and no other site may frame the page. The

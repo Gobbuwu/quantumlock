@@ -53,9 +53,10 @@ server:
     # With TLS_ENABLED=true it speaks only HTTPS (TLS 1.3), with the certificate and private key in the two PEM
     # files. Create them with the new-tls-certificate command, or let demo/setup --tls do it (see the README).
     # Give the certificate file to clients to trust. The private key file must be readable by you only.
+    # TLS_CERTIFICATE and TLS_PRIVATE_KEY are file paths (on Windows with / as in D:/quantumlock/tls-cert.pem).
     enabled: ${TLS_ENABLED:false}
-    certificate: ${TLS_CERTIFICATE:}
-    certificate-private-key: ${TLS_PRIVATE_KEY:}
+    certificate: file:${TLS_CERTIFICATE:}
+    certificate-private-key: file:${TLS_PRIVATE_KEY:}
     enabled-protocols: TLSv1.3
   tomcat:
     # Form posts are parsed by Tomcat itself, so they get the same size limit as other bodies.

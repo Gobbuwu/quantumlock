@@ -7,6 +7,8 @@ content security policy. Double-click start.cmd, or run:
 Run setup.ps1 once first. PATH is the settings file it wrote (default backend\.env). The backend listens on 127.0.0.1
 at PORT from that file (default 8080) and the dashboard on 127.0.0.1:4173. Press Ctrl+C to stop both.
 Logs go to demo\.run. macOS and Linux: demo/start.sh does the same.
+With TLS_ENABLED=true in the settings file (setup.ps1 -Tls) both answer over https:// only, with TLS 1.3 and the
+certificate named there (KAN-59).
 #>
 param(
     [string]$EnvFile = ''
@@ -23,7 +25,13 @@ function Test-PortInUse([int]$Port) {
     finally { $client.Close() }
 }
 
+# With TLS the answer also has to come from a server that holds the key of our certificate (demo\tls-check.mjs).
+$script:TlsCheck = $null
 function Test-Url([string]$Url) {
+    if ($script:TlsCheck) {
+        Invoke-Native { & $script:TlsCheck.Node $script:TlsCheck.Script $Url $script:TlsCheck.Certificate 2>&1 | Out-Null }
+        return ($LASTEXITCODE -eq 0)
+    }
     try {
         $response = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 2
         return ($response.StatusCode -eq 200)
@@ -72,6 +80,24 @@ try {
     if (-not $env:DB_PASSWORD -or -not $env:MASTER_KEY) { Fail "$EnvFile must set DB_PASSWORD and MASTER_KEY." }
     Mask $env:DB_PASSWORD
     Mask $env:MASTER_KEY
+    # TLS on this computer (KAN-59): the backend and the dashboard then answer over https:// only.
+    $tls = $false
+    $scheme = 'http'
+    if ($env:TLS_ENABLED -ceq 'true') {
+        $tls = $true
+        $scheme = 'https'
+        if (-not $env:TLS_CERTIFICATE -or -not $env:TLS_PRIVATE_KEY) {
+            Fail "$EnvFile has TLS_ENABLED=true, so it must also set TLS_CERTIFICATE and TLS_PRIVATE_KEY (setup.ps1 -Tls writes all three)."
+        }
+        # The backend starts in demo\.run, so the two paths must not depend on the folder this script was started in.
+        Set-TempEnv 'TLS_CERTIFICATE' (Get-FullPath $env:TLS_CERTIFICATE).Replace('\', '/')
+        Set-TempEnv 'TLS_PRIVATE_KEY' (Get-FullPath $env:TLS_PRIVATE_KEY).Replace('\', '/')
+        if (-not (Test-Path -LiteralPath $env:TLS_CERTIFICATE -PathType Leaf)) { Fail "The TLS certificate $env:TLS_CERTIFICATE (TLS_CERTIFICATE in $EnvFile) does not exist." }
+        if (-not (Test-Path -LiteralPath $env:TLS_PRIVATE_KEY -PathType Leaf)) { Fail "The TLS private key $env:TLS_PRIVATE_KEY (TLS_PRIVATE_KEY in $EnvFile) does not exist." }
+    }
+    elseif ($env:TLS_ENABLED -and $env:TLS_ENABLED -cne 'false') {
+        Fail "TLS_ENABLED in $EnvFile must be true or false."
+    }
     $backendPort = 8080
     if ($env:PORT) { $backendPort = [int]$env:PORT }
     $dashboardPort = 4173 # fixed in dashboard\vite.config.js
@@ -84,6 +110,9 @@ try {
     $node = Find-Node
     $npm = 'npm'
     if ($OnWindows) { $npm = 'npm.cmd' }
+    if ($tls) {
+        $script:TlsCheck = @{ Node = $node; Script = (Join-Path $Root (Join-Path 'demo' 'tls-check.mjs')); Certificate = $env:TLS_CERTIFICATE }
+    }
 
     Step 'Build'
     if (Test-BackendNeedsBuild) { $jar = Build-Backend } else { $jar = Get-BackendJar; Write-Host 'Backend is up to date.' }
@@ -112,23 +141,40 @@ try {
     # Started from demo\.run so the backend reads no .env file of its own, only the settings above.
     $backend = Start-Process -FilePath $java -ArgumentList @('-jar', "`"$jar`"") -WorkingDirectory $RunDir -NoNewWindow -PassThru `
         -RedirectStandardOutput $backendLog -RedirectStandardError $backendErr
-    Wait-Url "http://127.0.0.1:$backendPort/api/v1/health" "Tomcat started on port $backendPort " 90 $backend @($backendLog, $backendErr)
+    Wait-Url "${scheme}://127.0.0.1:$backendPort/api/v1/health" "Tomcat started on port $backendPort " 90 $backend @($backendLog, $backendErr)
     Write-Host 'Backend is up.'
     $dashboardLog = Join-Path $RunDir 'dashboard.log'
     $dashboardErr = Join-Path $RunDir 'dashboard-errors.log'
-    Set-TempEnv 'QL_API_TARGET' "http://127.0.0.1:$backendPort"
+    Set-TempEnv 'QL_API_TARGET' "${scheme}://127.0.0.1:$backendPort"
+    if ($tls) {
+        # The dashboard trusts only our certificate for the backend, and is itself served with it (vite.config.js).
+        Set-TempEnv 'QL_API_CA' $env:TLS_CERTIFICATE
+        Set-TempEnv 'QL_TLS_CERTIFICATE' $env:TLS_CERTIFICATE
+        Set-TempEnv 'QL_TLS_PRIVATE_KEY' $env:TLS_PRIVATE_KEY
+    }
     # Keeps Vite from coloring the port in its log (it does on GitHub Actions), so Wait-Url finds the address there.
     Set-TempEnv 'NO_COLOR' '1'
     # Node runs Vite directly, so $dashboard is the server itself and stopping it stops the dashboard.
     $dashboard = Start-Process -FilePath $node -ArgumentList @('node_modules/vite/bin/vite.js', 'preview') -WorkingDirectory $dashboardDir `
         -NoNewWindow -PassThru -RedirectStandardOutput $dashboardLog -RedirectStandardError $dashboardErr
-    Wait-Url "http://127.0.0.1:$dashboardPort/" "http://127.0.0.1:$dashboardPort/" 60 $dashboard @($dashboardLog, $dashboardErr)
+    Wait-Url "${scheme}://127.0.0.1:$dashboardPort/" "${scheme}://127.0.0.1:$dashboardPort/" 60 $dashboard @($dashboardLog, $dashboardErr)
 
     Write-Host ''
     Write-Host 'QuantumLock is running.'
     Write-Host ''
-    Write-Host "    Dashboard:   http://127.0.0.1:$dashboardPort"
-    Write-Host "    API docs:    http://127.0.0.1:$backendPort/swagger-ui.html"
+    Write-Host "    Dashboard:   ${scheme}://127.0.0.1:$dashboardPort"
+    Write-Host "    API docs:    ${scheme}://127.0.0.1:$backendPort/swagger-ui.html"
+    if ($tls) {
+        Write-Host ''
+        $fingerprint = (Invoke-Native { & $node (Join-Path $Root (Join-Path 'demo' 'tls-check.mjs')) --fingerprint $env:TLS_CERTIFICATE 2>$null }) -join ''
+        if (-not $fingerprint) { $fingerprint = '(could not be read)' }
+        Write-Host "TLS is on (TLS 1.3 only). Your browser does not know QuantumLock's own certificate and warns about it. Before you"
+        Write-Host 'continue past the warning, open the certificate the browser shows and compare its SHA-256 fingerprint with this one:'
+        Write-Host ''
+        Write-Host "    $fingerprint"
+        Write-Host ''
+        Write-Host "The certificate is $env:TLS_CERTIFICATE (see `"TLS on this computer`" in the README)."
+    }
     Write-Host ''
     Write-Host 'Open the dashboard and paste the API key from setup. Press Ctrl+C to stop.'
     while (-not $backend.HasExited -and -not $dashboard.HasExited) { Start-Sleep -Seconds 1 }

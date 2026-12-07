@@ -13,9 +13,22 @@
 #
 # Secrets: the database password, MASTER_KEY and API key are random for every run, are never printed and are
 # deleted at the end. On GitHub Actions they are also masked in the log.
+#
+#   e2e/run.sh          the default: plain HTTP on 127.0.0.1
+#   e2e/run.sh --tls    the same test with TLS on this computer (KAN-59): the backend makes its own certificate, the
+#                       backend and the dashboard answer over https:// (TLS 1.3) only, and the browser, the SDK and
+#                       curl are each given that certificate as the only one they trust. It also checks that
+#                       plain HTTP, TLS 1.2 and clients without the certificate get nothing.
 
 set -euo pipefail
 
+TLS=false
+SCHEME=http
+case "${1:-}" in
+  '') ;;
+  --tls) TLS=true; SCHEME=https ;;
+  *) echo "Usage: e2e/run.sh [--tls]" >&2; exit 2 ;;
+esac
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DB_NAME=quantumlock_e2e
 BACKEND_PORT="${E2E_BACKEND_PORT:-18080}"
@@ -48,9 +61,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# curl, and with TLS the certificate it trusts instead of the usual certificate authorities (set once it exists).
+CURL=(curl)
+
 wait_for() { # url, seconds
   for _ in $(seq "$2"); do
-    if curl -fsS -o /dev/null "$1" 2>/dev/null; then return 0; fi
+    if "${CURL[@]}" -fsS -o /dev/null "$1" 2>/dev/null; then return 0; fi
     sleep 1
   done
   echo "Timed out waiting for $1" >&2
@@ -88,6 +104,18 @@ export DB_USERNAME="$APP_PGUSER" DB_PASSWORD MASTER_KEY PORT="$BACKEND_PORT" DB_
 # server's settings (KAN-49) instead of numbers of its own.
 export ROTATION_GRACE_DAYS=3 ROTATION_MAX_GRACE_DAYS=30
 
+if [ "$TLS" = true ]; then
+  log "Make the TLS private key and certificate"
+  # The backend prints both. They go into the private work folder, are never printed and are deleted at the end.
+  (umask 077 && cd "$WORK" && java -jar "$JAR" new-tls-certificate >"$WORK/tls.pem" 2>/dev/null)
+  (umask 077 && sed -n '/^-----BEGIN PRIVATE KEY-----$/,/^-----END PRIVATE KEY-----$/p' "$WORK/tls.pem" >"$WORK/tls-key.pem" &&
+    sed -n '/^-----BEGIN CERTIFICATE-----$/,/^-----END CERTIFICATE-----$/p' "$WORK/tls.pem" >"$WORK/tls-cert.pem")
+  rm -f "$WORK/tls.pem"
+  [ -s "$WORK/tls-key.pem" ] && [ -s "$WORK/tls-cert.pem" ] || { echo "No TLS key or certificate was made" >&2; exit 1; }
+  export TLS_ENABLED=true TLS_CERTIFICATE="$WORK/tls-cert.pem" TLS_PRIVATE_KEY="$WORK/tls-key.pem"
+  CURL=(curl --cacert "$WORK/tls-cert.pem")
+fi
+
 log "Issue one API key"
 (cd "$WORK" && java -jar "$JAR" issue-api-key >"$WORK/issued.txt" 2>"$WORK/issue.err") || { cat "$WORK/issue.err" >&2; exit 1; }
 E2E_API_KEY="$(grep -Eo 'ql_test_[A-Za-z0-9_-]{43}' "$WORK/issued.txt" | head -n 1)"
@@ -98,19 +126,39 @@ mask "$E2E_API_KEY"
 log "Start the backend on 127.0.0.1:$BACKEND_PORT"
 (cd "$WORK" && exec java -jar "$JAR" >"$WORK/backend.log" 2>&1) &
 BACKEND_PID=$!
-wait_for "http://127.0.0.1:$BACKEND_PORT/api/v1/health" 90
+wait_for "$SCHEME://127.0.0.1:$BACKEND_PORT/api/v1/health" 90
 
 log "Build the dashboard and serve the production build on 127.0.0.1:$DASHBOARD_PORT"
 # The production build is what gets demonstrated, and only it carries the content security policy (vite.config.js).
 (cd "$ROOT/dashboard" && ./node_modules/.bin/vite build >"$WORK/dashboard-build.log" 2>&1) || { cat "$WORK/dashboard-build.log" >&2; exit 1; }
 # Vite is started directly, not through npx, so $DASHBOARD_PID is Vite itself and the cleanup can stop it.
-(cd "$ROOT/dashboard" && QL_API_TARGET="http://127.0.0.1:$BACKEND_PORT" exec ./node_modules/.bin/vite preview --port "$DASHBOARD_PORT" --strictPort \
+# With TLS the dashboard trusts only the backend's certificate for its /api calls and is itself served with it.
+DASHBOARD_ENV=(QL_API_TARGET="$SCHEME://127.0.0.1:$BACKEND_PORT")
+BROWSER_ENV=(E2E_BASE_URL="$SCHEME://127.0.0.1:$DASHBOARD_PORT")
+if [ "$TLS" = true ]; then
+  DASHBOARD_ENV+=(QL_API_CA="$TLS_CERTIFICATE" QL_TLS_CERTIFICATE="$TLS_CERTIFICATE" QL_TLS_PRIVATE_KEY="$TLS_PRIVATE_KEY")
+  # The test browser accepts this certificate's key and no other certificate that is not from a certificate authority.
+  BROWSER_ENV+=(E2E_TLS_CERTIFICATE="$TLS_CERTIFICATE")
+fi
+(cd "$ROOT/dashboard" && exec env "${DASHBOARD_ENV[@]}" ./node_modules/.bin/vite preview --port "$DASHBOARD_PORT" --strictPort \
   >"$WORK/dashboard.log" 2>&1) &
 DASHBOARD_PID=$!
-wait_for "http://127.0.0.1:$DASHBOARD_PORT/" 60
+wait_for "$SCHEME://127.0.0.1:$DASHBOARD_PORT/" 60
+
+if [ "$TLS" = true ]; then
+  log "Only TLS 1.3 with the backend's own certificate gets an answer"
+  for port in "$BACKEND_PORT" "$DASHBOARD_PORT"; do
+    url="127.0.0.1:$port/api/v1/health"
+    "${CURL[@]}" -fsS -o /dev/null "https://$url" || { echo "Port $port did not answer over TLS with the certificate" >&2; exit 1; }
+    if curl -fsS -o /dev/null "https://$url" 2>/dev/null; then echo "Port $port was accepted without its certificate" >&2; exit 1; fi
+    if "${CURL[@]}" -fsS -o /dev/null --tls-max 1.2 "https://$url" 2>/dev/null; then echo "Port $port accepted TLS 1.2" >&2; exit 1; fi
+    if curl -fsS -o /dev/null "http://$url" 2>/dev/null; then echo "Port $port answered over plain HTTP" >&2; exit 1; fi
+  done
+  echo "Plain HTTP, TLS 1.2 and a client without the certificate were refused on both ports"
+fi
 
 log "Browser test"
-(cd "$ROOT/dashboard" && E2E_API_KEY="$E2E_API_KEY" E2E_BASE_URL="http://127.0.0.1:$DASHBOARD_PORT" \
+(cd "$ROOT/dashboard" && env E2E_API_KEY="$E2E_API_KEY" "${BROWSER_ENV[@]}" \
   npx playwright test --config e2e/playwright.config.js)
 
 log "SDK sample app (KAN-25, KAN-29)"
@@ -120,7 +168,8 @@ log "SDK sample app (KAN-25, KAN-29)"
 (cd "$ROOT/sdk" && ./mvnw -B -q package -DskipTests)
 SAMPLE_JAR="$ROOT/sdk/sample-app/target/quantumlock-sample-app-0.1.0-SNAPSHOT.jar"
 run_sample() { # api key; prints the app's output, returns its exit code
-  (cd "$WORK" && QUANTUMLOCK_API_URL="http://127.0.0.1:$BACKEND_PORT" QUANTUMLOCK_API_KEY="$1" java -jar "$SAMPLE_JAR" 2>&1)
+  (cd "$WORK" && QUANTUMLOCK_API_URL="$SCHEME://127.0.0.1:$BACKEND_PORT" QUANTUMLOCK_API_KEY="$1" \
+    QUANTUMLOCK_TRUSTED_CERTIFICATE="${SAMPLE_CERTIFICATE-${TLS_CERTIFICATE:-}}" java -jar "$SAMPLE_JAR" 2>&1)
 }
 SAMPLE_STATUS=0
 SAMPLE_OUT="$(run_sample "$E2E_API_KEY")" || SAMPLE_STATUS=$?
@@ -149,22 +198,35 @@ if [ "$WRONG_STATUS" -ne 1 ] || ! grep -q 'QuantumLock API error 401 unauthorize
 fi
 echo "A wrong API key is refused with 401 and exit code 1"
 
+if [ "$TLS" = true ]; then
+  # Without the certificate the SDK trusts the usual certificate authorities, none of which signed this one: it
+  # must give up before it sends anything, and must not show the API key.
+  NO_CERT_STATUS=0
+  NO_CERT_OUT="$(SAMPLE_CERTIFICATE="" run_sample "$E2E_API_KEY")" || NO_CERT_STATUS=$?
+  if [ "$NO_CERT_STATUS" -eq 0 ] || ! grep -q 'could not reach the QuantumLock API' <<<"$NO_CERT_OUT" \
+      || grep -qF -- "$E2E_API_KEY" <<<"$NO_CERT_OUT"; then
+    echo "The SDK without the certificate was not refused as expected (exit code $NO_CERT_STATUS)" >&2
+    exit 1
+  fi
+  echo "The SDK without the backend's certificate refuses to talk to it"
+fi
+
 log "Key rotation and revocation (KAN-30)"
 # On real PostgreSQL, where the row lock and the audit action check matter: the sample app's ML-KEM key pair is
 # rotated with a 1-day grace period, then its replacement is revoked. The API key goes to curl in a file, never on
 # the command line. The database upgrade scripts must also be safe to run on a database that already has them, twice.
 printf 'X-API-Key: %s\n' "$E2E_API_KEY" >"$WORK/api-key-header"
 api() { # method path [json body]; prints the response body, fails on an HTTP error
-  curl -fsS -X "$1" -H @"$WORK/api-key-header" -H 'Content-Type: application/json' ${3:+--data "$3"} \
-    "http://127.0.0.1:$BACKEND_PORT$2"
+  "${CURL[@]}" -fsS -X "$1" -H @"$WORK/api-key-header" -H 'Content-Type: application/json' ${3:+--data "$3"} \
+    "$SCHEME://127.0.0.1:$BACKEND_PORT$2"
 }
 ROTATED="$(api POST "/api/v1/keys/$SAMPLE_KEY_ID/rotate" '{"gracePeriodDays":1}')"
 REPLACEMENT_ID="$(grep -Eo '"keyPairId":"[0-9a-f-]{36}"' <<<"$ROTATED" | grep -Eo '[0-9a-f-]{36}')"
 [ -n "$REPLACEMENT_ID" ] && [ "$REPLACEMENT_ID" != "$SAMPLE_KEY_ID" ] || { echo "Rotation did not return a new key pair" >&2; exit 1; }
 REVOKED="$(api POST "/api/v1/keys/$REPLACEMENT_ID/revoke")"
 grep -q '"status":"revoked"' <<<"$REVOKED" || { echo "Revocation failed" >&2; exit 1; }
-ROTATE_AGAIN="$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H @"$WORK/api-key-header" \
-  "http://127.0.0.1:$BACKEND_PORT/api/v1/keys/$SAMPLE_KEY_ID/rotate")"
+ROTATE_AGAIN="$("${CURL[@]}" -sS -o /dev/null -w '%{http_code}' -X POST -H @"$WORK/api-key-header" \
+  "$SCHEME://127.0.0.1:$BACKEND_PORT/api/v1/keys/$SAMPLE_KEY_ID/rotate")"
 [ "$ROTATE_AGAIN" = 400 ] || { echo "A rotated key pair was rotated again (HTTP $ROTATE_AGAIN)" >&2; exit 1; }
 
 log "Audit log API (KAN-32)"
@@ -248,4 +310,4 @@ if [ "$RESULT" != "$EXPECTED" ]; then
   exit 1
 fi
 
-log "End-to-end test passed"
+log "End-to-end test passed$([ "$TLS" = true ] && echo ' (TLS)' || true)"

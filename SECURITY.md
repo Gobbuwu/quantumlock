@@ -8,7 +8,8 @@ This file says what is protected today, what is not protected yet, and the rules
 The backend generates and stores key pairs (task 3.2), with private keys encrypted at rest (task 3.1).
 Every endpoint except the health check and the API documentation needs an API key (task 3.3), and each
 request acts only for the team that owns the key. The backend must still stay reachable from the developer's
-own computer only (no TLS yet). That is the default and it is enforced by the settings below.
+own computer only. That is the default and it is enforced by the settings below. On that computer it speaks plain
+HTTP by default, or HTTPS only when set up with TLS (KAN-59, see "TLS on this computer" in the README).
 
 ## What is in place
 
@@ -44,6 +45,7 @@ own computer only (no TLS yet). That is the default and it is enforced by the se
 | Another account on the computer reads the demo's secrets | Setup creates `backend/.env` already restricted to the current user (mode 600, or on Windows an ACL for the current user only with nothing inherited), as part of creating it, and never over an existing file. The bash script fills a private temporary file and hard-links it into place, and the PowerShell script creates and fills the file in one step, so a pipe or a link that another account puts at the path while setup runs receives nothing and stops setup (KAN-56). Database passwords reach psql through its environment (`\getenv`), never its command line, where other users could see them in the process list | `demo/common.ps1`, `demo/setup.sh`, `e2e/run.sh` |
 | A program that takes the PostgreSQL port while the server is stopped poses as the database | The backend's database driver (`requireAuth`) and the scripts' psql (`PGREQUIREAUTH`, so psql 16 or later is required) log in with SCRAM-SHA-256 only. It never sends the password and makes the server prove that it knows it, so an impostor that asks for the password in cleartext or as MD5, or asks for no login at all, gets refused before any password or query is sent. `DB_REQUIRE_AUTH` (default `scram-sha-256`) changes the rule only for a server without passwords, such as Homebrew's default, which already lets every account on the computer in. A `requireAuth` written into `DB_URL` would replace the setting, so never put one there. Addresses default to `127.0.0.1`, not `localhost`, so nothing tries an IPv6 address PostgreSQL may not hold (KAN-53) | `DatabaseAuthConfig`, `demo/common.sh`, `demo/common.ps1`, `e2e/run.sh` |
 | A program takes the backend or dashboard port while the demo builds, and poses as it | The start scripts refuse a port that is already in use. After that they trust the address only once the backend or the dashboard has written in its own log that it listens on that port, which it cannot do if the port was taken (KAN-53) | `demo/start.sh`, `demo/start.ps1` |
+| A program that holds the backend's port poses as the API, or traffic on this computer is read | Optional, chosen at setup (`demo/setup --tls`, or `TLS_ENABLED` with `TLS_CERTIFICATE` and `TLS_PRIVATE_KEY`): the backend and the dashboard answer over HTTPS only, with TLS 1.3 only. The backend makes its own key (P-256) and certificate with the `new-tls-certificate` command: for `localhost`, `127.0.0.1` and `::1` only, valid 397 days, and marked (critical) as not a certificate authority, so it cannot sign certificates for other names even if someone adds it to a certificate store. The command prints both and writes nothing: setup puts each into a new file that only the current user can read, the same way as `backend/.env`, and never shows the key. Clients trust that one certificate and no certificate authority: the SDK (`trustedCertificate`), the dashboard's `/api` proxy (`QL_API_CA`) and the start scripts (`demo/tls-check.mjs`), each of which sends nothing, not even the API key, to a server that cannot prove it holds the key. No `Strict-Transport-Security` header is sent, because it would switch every `http://localhost` port in that browser to HTTPS (KAN-59) | `LocalCertificate`, `NewTlsCertificateCommand`, `application.yml`, `TrustedCertificate` (SDK), `dashboard/vite.config.js`, demo scripts |
 | A browser reaches another program through the IPv6 loopback address | Links and start messages use `127.0.0.1`, the address QuantumLock listens on, and not `localhost`, which a browser may try as `::1` first (KAN-53) | `README.md`, `dashboard/README.md`, demo scripts |
 | Secrets or keys committed by accident | `.env` files and key files (`*.pem`, `*.key`, `*.p12`, `*.jks`) are ignored by git | `.gitignore` |
 
@@ -94,6 +96,14 @@ own computer only (no TLS yet). That is the default and it is enforced by the se
   warns first, C copies through a stand-in clipboard and Enter clears it, and setup without a terminal changes nothing.
   It also puts a pipe, three kinds of link and a file where a secret file should go: each is refused with nothing
   written to it, and a free path gets a file that only the current user can read.
+- `LocalCertificateTest`, `NewTlsCertificateCommandTest` and `TlsServerTest` check TLS on this computer (KAN-59):
+  the certificate is for `localhost`, `127.0.0.1` and `::1` only, is not a certificate authority and belongs to the
+  key printed with it, and the real web server with TLS on answers a client that trusts that certificate over
+  TLS 1.3 and refuses plain HTTP, TLS 1.2, a client that trusts the usual certificate authorities and a client that
+  trusts another certificate. `SecureDefaultsTest` keeps TLS 1.3 the only version. The SDK's `TrustedCertificateTest`
+  checks that the client sends nothing to a server with another certificate or another name. The demo script test
+  and the end-to-end test both run a second time with TLS on every pull request (`demo/ci-test.sh sh tls`,
+  `e2e/run.sh --tls`), with a real browser, the SDK and curl each trusting only the new certificate.
 - The SDK's own tests (`cd sdk && mvn verify`, GitHub Actions `sdk-ci.yml`) check the header, the refused URLs
   and redirects, every error code, strict response checks and that no key or secret shows up in any message.
 
@@ -142,13 +152,22 @@ Nothing here makes the application impossible to attack. These gaps are known an
   is to test, and neither psql nor the driver insists on a minimum, so an impostor that runs SCRAM itself receives
   an answer it can test guesses against on its own computer. The random 48-character password setup creates cannot
   be guessed this way; the PostgreSQL administrator's own password should be just as hard.
-- **Nothing proves which program holds a port.** Without TLS, a program of another account on the same computer that
-  holds port 8080 while the backend is stopped receives the API key of anyone who sends one there, from the SDK, curl
-  or Swagger UI, and can answer with made-up results. The start scripts and the database setting above cover the
-  demo's own start; TLS is what closes this for good.
-- **No TLS.** Traffic is plain HTTP, which is acceptable only because it never leaves the computer.
-  Encapsulate and decapsulate return the shared secret in the response, so TLS is required before the API
-  leaves the computer.
+- **Without TLS, nothing proves which program holds a port.** In the default setup a program of another account on
+  the same computer that holds port 8080 while the backend is stopped receives the API key of anyone who sends one
+  there, from the SDK, curl or Swagger UI, and can answer with made-up results. The start scripts and the database
+  setting above cover the demo's own start. Setting the demo up with TLS (KAN-59) closes it for the SDK, the
+  dashboard's server and curl, which then trust only the backend's own certificate.
+- **TLS is off unless chosen at setup.** The default traffic is plain HTTP, which is acceptable only because it
+  never leaves the computer. Encapsulate and decapsulate return the shared secret in the response, so TLS is
+  required before the API leaves the computer.
+- **With TLS, a browser still has to be shown the certificate once.** No certificate authority signed it, so the
+  browser warns. The person must compare the SHA-256 fingerprint the browser shows with the one the start script
+  prints, or add the certificate to the browser's trusted certificates. Someone who clicks past the warning without
+  that check gets encryption but no proof of who answers.
+- **The TLS private key is a file.** It is readable by the current user only, like `backend/.env`, so any program
+  running as that user can read it and then pose as the backend to that user's clients. A stolen key is no use for
+  any other name, and cannot sign other certificates.
+- **TLS mode has not been run on Windows yet.** GitHub Actions runs the PowerShell scripts on Linux and macOS only.
 - A client that announces a body and then stays silent occupies one server thread for up to 10 seconds
   (20 seconds if it stalls in the middle of a body). A reverse proxy is the usual protection.
 - Requests that Tomcat itself refuses before they reach the application (malformed HTTP, for example two
@@ -161,7 +180,9 @@ Nothing here makes the application impossible to attack. These gaps are known an
 All of these, not some of them:
 
 1. API-key authentication on every endpoint except the health check (done in task 3.3).
-2. TLS, directly or through a reverse proxy. Private keys and shared secrets travel in responses.
+2. TLS with a certificate for the real host name, directly (`TLS_ENABLED`, `TLS_CERTIFICATE` and `TLS_PRIVATE_KEY`,
+   so far tested only with the backend's own certificate for this computer) or through a reverse proxy. Private keys
+   and shared secrets travel in responses.
 3. `SERVER_ADDRESS` and `ALLOWED_HOSTS` set to the real address and host name, nothing wider.
 4. `API_DOCS_ENABLED=false`.
 5. Rate limiting, at least on failed API-key checks (done in KAN-31, but see the note on reverse proxies above).

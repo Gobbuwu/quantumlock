@@ -6,7 +6,8 @@ Removes what setup.ps1 created (KAN-26): the database, its user and the settings
 Every key pair stored in that database is lost. Stop the demo first. Defaults as in setup.ps1.
 It removes only what setup created: the settings file must exist and name that database and user (DB_URL and
 DB_USERNAME), so a database set up by hand is never touched. It asks you to type the database name, unless
--ConfirmDbName gives it. macOS and Linux: demo/remove.sh does the same.
+-ConfirmDbName gives it. The TLS private key and certificate of setup.ps1 -Tls are deleted too, when the settings
+file names them. macOS and Linux: demo/remove.sh does the same.
 #>
 param(
     [string]$DbName = 'quantumlock',
@@ -44,8 +45,17 @@ try {
     else {
         Write-Host "There is no database or user named $DbName."
     }
+    # The TLS files setup -Tls wrote next to the settings file, and only those: the settings file must name them.
+    $tlsFiles = @()
+    foreach ($entry in @(@('TLS_PRIVATE_KEY', "$EnvFile.tls-key.pem"), @('TLS_CERTIFICATE', "$EnvFile.tls-cert.pem"))) {
+        if ($lines -ccontains "$($entry[0])=$($entry[1].Replace('\', '/'))") { $tlsFiles += $entry[1] }
+    }
     Remove-Item -LiteralPath $EnvFile -Force
     Write-Host "Deleted $EnvFile."
+    foreach ($file in $tlsFiles) {
+        Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+        Write-Host "Deleted $file."
+    }
 }
 catch {
     Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red
