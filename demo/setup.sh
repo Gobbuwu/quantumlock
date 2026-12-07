@@ -13,7 +13,7 @@
 # The API key is shown masked, with keys to copy or show it, so it does not appear on screen unless you ask. Without
 # a terminal setup stops before it changes anything. --show-key prints the key instead, for scripts: keep that output
 # private.
-# PostgreSQL administrator: PGHOST, PGPORT, PGUSER (defaults localhost, 5432, postgres) and PGPASSWORD,
+# PostgreSQL administrator: PGHOST, PGPORT, PGUSER (defaults 127.0.0.1, 5432, postgres) and PGPASSWORD,
 # which is asked for when it is not set.
 
 set -euo pipefail
@@ -94,6 +94,7 @@ DB_URL=jdbc:postgresql://$PGHOST:$PGPORT/$DB_NAME
 DB_USERNAME=$DB_NAME
 DB_PASSWORD=$DB_PASSWORD
 MASTER_KEY=$MASTER_KEY
+DB_REQUIRE_AUTH=$PGREQUIREAUTH
 ENV
 echo "Written, readable by you only."
 
@@ -103,7 +104,7 @@ mkdir -p "$RUN_DIR" && chmod 700 "$RUN_DIR"
 # Run from demo/.run so no other .env file is picked up, with the new settings in the environment.
 ISSUE_STATUS=0
 ISSUE_OUT="$(cd "$RUN_DIR" && DB_URL="jdbc:postgresql://$PGHOST:$PGPORT/$DB_NAME" DB_USERNAME="$DB_NAME" \
-  DB_PASSWORD="$DB_PASSWORD" MASTER_KEY="$MASTER_KEY" java -jar "$JAR" issue-api-key 2>&1)" || ISSUE_STATUS=$?
+  DB_PASSWORD="$DB_PASSWORD" MASTER_KEY="$MASTER_KEY" DB_REQUIRE_AUTH="$PGREQUIREAUTH" java -jar "$JAR" issue-api-key 2>&1)" || ISSUE_STATUS=$?
 API_KEY="$(grep -Eo 'ql_test_[A-Za-z0-9_-]{43}' <<<"$ISSUE_OUT" | head -n 1 || true)"
 if [ "$ISSUE_STATUS" -ne 0 ] || [ -z "$API_KEY" ]; then
   echo "$ISSUE_OUT" | tail -n 30 >&2
