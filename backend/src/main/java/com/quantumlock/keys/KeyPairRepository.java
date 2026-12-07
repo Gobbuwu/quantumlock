@@ -20,6 +20,9 @@ public interface KeyPairRepository extends JpaRepository<KeyPairEntity, UUID> {
 
     List<KeyPairEntity> findByAccountIdOrderByCreatedAtDesc(UUID accountId);
 
+    /** Every key pair the account has stored, whatever its state: what the cap counts (KAN-57). */
+    long countByAccountId(UUID accountId);
+
     /**
      * The newest key pairs of the account, ties on the time broken by the larger id: the first page of the list.
      * The page size comes from {@code page}.

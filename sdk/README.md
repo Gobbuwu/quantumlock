@@ -110,7 +110,7 @@ Every failed call throws a subclass of `QuantumLockException`:
 
 | Exception | When | Example |
 |---|---|---|
-| `QuantumLockApiException` | The API refused the call. `status()` and `errorCode()` tell why. | 401 `unauthorized`, 404 `key_not_found`, 400 `wrong_key_type`, 400 `key_not_active`, 429 `rate_limited` |
+| `QuantumLockApiException` | The API refused the call. `status()` and `errorCode()` tell why. | 401 `unauthorized`, 404 `key_not_found`, 400 `wrong_key_type`, 400 `key_not_active`, 409 `key_pair_limit_reached`, 429 `rate_limited` |
 | `QuantumLockTransportException` | The API could not be reached or the call timed out. Retrying may help. | backend not running |
 | `QuantumLockResponseException` | The answer was not what QuantumLock sends: a redirect, a missing field, a value of the wrong length, another key pair's id or a body over 16 MiB. | a proxy answering instead of the API |
 

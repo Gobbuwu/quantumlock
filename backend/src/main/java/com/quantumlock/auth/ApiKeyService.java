@@ -1,6 +1,8 @@
 package com.quantumlock.auth;
 
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
@@ -29,9 +31,10 @@ public class ApiKeyService {
 
     /**
      * Creates a key for the account through the API, only while the team has fewer than API_KEYS_MAX_ACTIVE keys
-     * that are not revoked (KAN-46). Otherwise 409 api_key_limit_reached and nothing is created. The team's
-     * account row stays locked from the count to the insert, so two requests at the same moment cannot both pass
-     * the check.
+     * that are not revoked (KAN-46), otherwise 409 api_key_limit_reached, and only while fewer than
+     * API_KEYS_MAX_CREATED_PER_DAY keys were created for it in the last 24 hours, revoked or not and however they
+     * were made (KAN-57), otherwise 409 api_key_daily_limit_reached. Nothing is created then. The team's account
+     * row stays locked from the counts to the insert, so two requests at the same moment cannot both pass a check.
      */
     @Transactional
     public IssuedApiKey issueWithinLimit(UUID accountId, String environment) {
@@ -40,11 +43,15 @@ public class ApiKeyService {
         if (apiKeys.countByAccountIdAndRevokedFalse(accountId) >= settings.maxActive()) {
             throw new ApiException(HttpStatus.CONFLICT, "api_key_limit_reached");
         }
+        Instant aDayAgo = clock.instant().minus(Duration.ofDays(1));
+        if (apiKeys.countByAccountIdAndCreatedAtAfter(accountId, aDayAgo) >= settings.maxCreatedPerDay()) {
+            throw new ApiException(HttpStatus.CONFLICT, "api_key_daily_limit_reached");
+        }
         return issue(accountId, environment);
     }
 
     /**
-     * Creates a key for the account without checking the cap. Only for the issue-api-key command, which is the
+     * Creates a key for the account without checking the caps. Only for the issue-api-key command, which is the
      * way back in when every key is lost, and for tests. Only its hash is stored; the key is returned once, here.
      */
     @Transactional

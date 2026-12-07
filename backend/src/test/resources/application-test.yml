@@ -21,5 +21,9 @@ quantumlock:
     requests-per-minute: 1000000
     requests-per-day: 1000000000
     failed-checks-per-minute: 1000000
+  # Many test classes share one application and one demo team, and together create more API keys for it in a day
+  # than a real team may. The cap itself is tested with a small value in ApiKeyDailyLimitTest.
+  api-keys:
+    max-created-per-day: 1000
   # A fixed, well-known value (the bytes 0 to 31) used only by the tests. Never use it for real keys.
   master-key: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=  # pragma: allowlist secret (public test value)

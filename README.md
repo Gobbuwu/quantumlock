@@ -226,7 +226,8 @@ For another team, add its account id after a space (not a comma):
 The key (`ql_test_...`) is printed once and only its hash is stored, so copy it somewhere safe and never commit it.
 In Swagger UI click **Authorize** and paste it. With a key you can also create more keys (`POST /api/v1/api-keys`),
 list them (`GET /api/v1/api-keys`) and revoke one (`DELETE /api/v1/api-keys/{apiKeyId}`). A team can have at most
-10 keys that are not revoked (`API_KEYS_MAX_ACTIVE`); revoke one to make room for another.
+10 keys that are not revoked (`API_KEYS_MAX_ACTIVE`); revoke one to make room for another. A team can also create
+at most 20 keys in any 24 hours (`API_KEYS_MAX_CREATED_PER_DAY`), revoked or not.
 
 If a key was stolen, revoke all of the team's keys without the API, then issue a new one (the backend does not need
 to be running, and the account id can follow after a space as above):
@@ -288,8 +289,13 @@ to be running, and the account id can follow after a space as above):
   holds no messages, secrets or key material, and it can only be read, never changed through the API.
 - `POST /api/v1/api-keys`, `GET /api/v1/api-keys` and `DELETE /api/v1/api-keys/{apiKeyId}` create, list and
   revoke your team's API keys. Creating a key answers 409 `{"error": "api_key_limit_reached"}` once the team has `API_KEYS_MAX_ACTIVE` keys
-  that are not revoked (default 10). The `issue-api-key` command skips this cap, because it is the way back in
-  when every key is lost, and says so when the team is over it.
+  that are not revoked (default 10), and 409 `{"error": "api_key_daily_limit_reached"}` once
+  `API_KEYS_MAX_CREATED_PER_DAY` keys were created for it in the last 24 hours (default 20). The `issue-api-key`
+  command skips both caps, because it is the way back in when every key is lost, and says so when the team is over
+  the first.
+- A team can store at most `KEY_PAIRS_MAX_PER_TEAM` key pairs (default 1000). Rotated and revoked key pairs count,
+  because their rows stay for the audit log. At the cap, generating and rotating answer 409
+  `{"error": "key_pair_limit_reached"}` and change nothing; raise the setting to go on.
 
 </details>
 
@@ -315,6 +321,9 @@ Set any of them in `backend/.env` (or as an environment variable) and restart th
 | `RATE_LIMIT_PER_DAY` | `20000` | Requests one team may make in any 24 hours, all its API keys together (1 to 1000000000) |
 | `RATE_LIMIT_FAILED_CHECKS_PER_MINUTE` | `20` | Failed API-key checks one client address may cause in any 60 seconds (1 to 1000000) |
 | `API_KEYS_MAX_ACTIVE` | `10` | API keys a team may have that are not revoked (1 to 1000); creating one more gets 409 |
+| `API_KEYS_MAX_CREATED_PER_DAY` | `20` | API keys created for a team in any 24 hours, revoked or not (1 to 1000); creating one more gets 409 |
+| `KEY_PAIRS_MAX_PER_TEAM` | `1000` | Key pairs a team may have stored, whatever their state (1 to 1000000); generating or rotating at the cap gets 409 |
+| `AUDIT_RETENTION_DAYS` | `0` | `0` keeps audit entries for ever. `30` to `3650` deletes entries older than that many days, once an hour |
 | `SERVER_ADDRESS` | `127.0.0.1` | Leave alone unless you know why you are changing it (see [SECURITY.md](SECURITY.md)) |
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1` | Leave alone unless you know why you are changing it (see [SECURITY.md](SECURITY.md)) |
 
@@ -360,7 +369,10 @@ The Java SDK in `sdk/` has its own tests and CI. See [sdk/README.md](sdk/README.
 <details>
 <summary><b>What the backend tests cover</b></summary>
 
-- the health endpoint and the Swagger docs (`HealthControllerTest`, `ApiDocsDisabledTest`)
+- the health endpoint and the Swagger docs (`HealthControllerTest`, `ApiDocsDisabledTest`), and that many health
+  checks take one database connection, not one each (`HealthCheckReuseTest`)
+- the storage caps per team: key pairs (`KeyPairLimitTest`), API keys created per day (`ApiKeyDailyLimitTest`) and
+  the optional audit log retention (`AuditRetentionTest`)
 - key generation through the API, including that the stored private key is encrypted, still works after
   decryption and is never returned, and that one team cannot see another team's keys (`KeyApiTest`)
 - API-key authentication: every kind of bad key gets the same 401, keys in the URL are ignored, revocation

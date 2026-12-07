@@ -57,6 +57,10 @@ public class KeyService {
         Algorithm algorithm = Algorithm.fromDisplayName(algorithmName)
                 .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "unsupported_algorithm"));
 
+        if (store.isFull(accountId)) {
+            // Refused before the key pair is generated, so a team at its cap cannot make the server work for nothing.
+            throw access.limitReached(accountId, apiKeyId, null, AuditAction.GENERATE);
+        }
         UUID keyPairId = UUID.randomUUID();
         Instant now = now();
         KeyPairEntity keyPair;
@@ -68,8 +72,13 @@ public class KeyService {
             auditLogs.save(new AuditLogEntity(accountId, apiKeyId, null, AuditAction.GENERATE, false, now));
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "key_generation_failed");
         }
-        return store.saveNew(keyPair,
-                new AuditLogEntity(accountId, apiKeyId, keyPairId, AuditAction.GENERATE, true, now));
+        try {
+            return store.saveNew(keyPair,
+                    new AuditLogEntity(accountId, apiKeyId, keyPairId, AuditAction.GENERATE, true, now));
+        } catch (KeyPairLimitReachedException e) {
+            // Another request of the team took the last place since the look above.
+            throw access.limitReached(accountId, apiKeyId, null, AuditAction.GENERATE);
+        }
     }
 
     /**
@@ -86,6 +95,10 @@ public class KeyService {
         if (!KeyPairEntity.STATUS_ACTIVE.equals(old.getStatus())) {
             throw access.notActive(accountId, apiKeyId, keyPairId, AuditAction.ROTATE);
         }
+        if (store.isFull(accountId)) {
+            // The replacement is one more stored key pair. Refused before it is generated.
+            throw access.limitReached(accountId, apiKeyId, keyPairId, AuditAction.ROTATE);
+        }
         Instant now = now();
         KeyPairEntity replacement;
         try {
@@ -98,6 +111,8 @@ public class KeyService {
         KeyPairEntity saved;
         try {
             saved = store.rotate(accountId, apiKeyId, keyPairId, replacement, now.plus(Duration.ofDays(days)));
+        } catch (KeyPairLimitReachedException e) {
+            throw access.limitReached(accountId, apiKeyId, keyPairId, AuditAction.ROTATE);
         } catch (RuntimeException e) {
             throw access.failed(accountId, apiKeyId, keyPairId, AuditAction.ROTATE, e);
         }

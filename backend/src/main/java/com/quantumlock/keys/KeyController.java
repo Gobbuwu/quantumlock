@@ -32,7 +32,9 @@ public class KeyController {
     }
 
     @PostMapping("/generate")
-    @Operation(summary = "Generate a key pair. The private key is stored encrypted and is never returned.")
+    @Operation(summary = "Generate a key pair. The private key is stored encrypted and is never returned. A team "
+            + "can store at most KEY_PAIRS_MAX_PER_TEAM key pairs, whatever their state (default 1000); over that "
+            + "the answer is 409 key_pair_limit_reached.")
     public ResponseEntity<KeyPairResponse> generate(@Valid @RequestBody GenerateKeyRequest request) {
         KeyPairEntity created =
                 keys.generate(currentAccount.accountId(), currentAccount.apiKeyId(), request.algorithm());
@@ -56,7 +58,8 @@ public class KeyController {
 
     @PostMapping("/{keyPairId}/rotate")
     @Operation(summary = "Replace an active key pair with a new one of the same algorithm. The old one can still "
-            + "decapsulate and verify during the grace period. Returns the new key pair.")
+            + "decapsulate and verify during the grace period. Returns the new key pair. The new key pair counts "
+            + "toward KEY_PAIRS_MAX_PER_TEAM: at the cap the answer is 409 key_pair_limit_reached.")
     public ResponseEntity<KeyPairResponse> rotate(@PathVariable UUID keyPairId,
             @RequestBody(required = false) RotateKeyRequest request) {
         KeyPairEntity replacement = keys.rotate(currentAccount.accountId(), currentAccount.apiKeyId(), keyPairId,

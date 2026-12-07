@@ -96,6 +96,7 @@ describe('describeError', () => {
     expect(describeError({ code: 'api_unreachable' })).toMatch(/Start the backend/)
     expect(describeError({ code: 'unauthorized' })).toMatch(/did not accept this API key/)
     expect(describeError({ code: 'key_generation_failed' })).toMatch(/nothing was saved/)
+    expect(describeError({ code: 'key_pair_limit_reached' })).toMatch(/as many key pairs as it may.*Nothing was changed/)
     expect(describeError({ code: 'something_new' })).toMatch(/something_new/)
   })
 

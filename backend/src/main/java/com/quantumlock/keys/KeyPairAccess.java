@@ -77,6 +77,15 @@ class KeyPairAccess {
         return readsOldData && keyPair.inGracePeriod(clock.instant());
     }
 
+    /**
+     * Audits a refusal because the team already stores as many key pairs as it may (KAN-57) and returns the one
+     * fixed answer for it. {@code keyPairId} is the key pair that was to be rotated, or null for a new one.
+     */
+    ApiException limitReached(UUID accountId, UUID apiKeyId, UUID keyPairId, AuditAction action) {
+        audit(accountId, apiKeyId, keyPairId, action, false);
+        return new ApiException(HttpStatus.CONFLICT, "key_pair_limit_reached");
+    }
+
     /** Audits a refused input and returns the one fixed answer for it. */
     ApiException invalidRequest(UUID accountId, UUID apiKeyId, UUID keyPairId, AuditAction action) {
         audit(accountId, apiKeyId, keyPairId, action, false);

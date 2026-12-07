@@ -9,6 +9,7 @@ import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * Entry point of the QuantumLock REST API.
@@ -18,6 +19,7 @@ import org.springframework.context.ConfigurableApplicationContext;
  * {@link RevokeApiKeysCommand}).
  */
 @SpringBootApplication
+@EnableScheduling // for AuditRetention (KAN-57), which does nothing unless AUDIT_RETENTION_DAYS is set
 public class QuantumLockApplication {
 
     /** A command run instead of the web server. */
